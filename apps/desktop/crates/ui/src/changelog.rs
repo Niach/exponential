@@ -50,23 +50,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-31-release-0-14-230",
-    date: "2026-12-31",
-    title: "Exponential 0.14.230 for Mac, Windows and Linux, iPhone 0.14.166 and Android 0.14.194",
-    summary: "A new logo, code reviews that remember which files you read, and a calmer voice on your ARC.",
-    body: r"- **New logo**: every app has the new Exponential logo.
-- **Code review**: the changes of a pull request remember which files you viewed and take you to the next unread one.
-- **Approving a pull request**: your approval counts for the commit you looked at. Newer commits ask again.
-- **Questions on your ARC**: questions from your Assistant can be answered on the ARC. Long questions are left to the app.
-- **Voice on your ARC**: answers no longer overdrive.
-- **Talking over the ARC**: the open chat no longer jumps or goes empty, and only your spoken words are shown.
-- **Speech on your computer**: the app and every paired ARC share one copy on Windows and Linux, which takes less graphics memory.
-- **Updates**: updating the command line tool no longer interrupts sessions running in the background.
-- **Hosted repositories**: automatic saves upload only what changed, and take less storage.
-- **Agents**: the list shows what starts each agent and its device.
-- **Apps**: publishing names the version that goes live.
-- **Import CSV**: keeps the text you pasted when you close it without Cancel.
-- **Devices**: removing a device names the other devices it signs out.",
+    id: "2027-01-02-desktop-0-14-233",
+    date: "2027-01-02",
+    title: "Exponential 0.14.233 for Mac, Windows and Linux",
+    summary: "Your chats stay safe when the server can't be reached properly, and a reset leaves your repositories alone.",
+    body: r#"- **Chats**: your chats stay safe on this computer when the server can't be reached properly.
+- **Reset IDE data**: your repositories folder stays as it is. The reset also goes on when a file can't be deleted.
+- **Models**: the model on your computer that draws interfaces runs only once, uses only free graphics memory and stops after 2 minutes without work.
+- **Pictures in chats**: large pictures have the same limits everywhere, and pictures you kept survive a reconnect.
+- **ARC**: questions whose options have a description can show on the ARC, too. Changes to your devices arrive there at once.
+- **ARC on Linux**: drawing finds Claude after a fresh install.
+- **Web**: files upload before an issue is created, and leaving a new issue waits for its uploads."#,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
@@ -154,7 +148,9 @@ mod tests {
     /// web suite that reads this file.
     #[test]
     fn the_mirrored_entry_is_filled_in() {
-        assert!(LATEST.id.starts_with("2026-"));
+        let (year, rest) = LATEST.id.split_once('-').expect("the id starts with its year");
+        assert!(year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()), "the id starts with its year");
+        assert!(!rest.is_empty());
         assert_eq!(LATEST.date.len(), 10, "ISO date, display only");
         assert!(!LATEST.title.is_empty());
         assert!(!LATEST.summary.is_empty());

@@ -25,7 +25,7 @@
 
 use std::sync::Arc;
 
-use eui_core::host::{app_file_id, media_image_within_limits, APP_FILE_SCHEME, media_request, media_within_limits, svg_dimensions, MediaOptions, MediaRequest, MEDIA_MAX_BYTES};
+use eui_core::host::{app_file_id, media_image_within_limits, APP_FILE_SCHEME, media_request, media_within_limits, MediaOptions, MediaRequest, MEDIA_MAX_BYTES, MEDIA_MAX_PIXELS};
 #[cfg(feature = "net")]
 use eui_core::host::MEDIA_TIMEOUT_MS;
 use gpui::{App, Asset, Image, ImageCacheError, ImageFormat, ImageSource, RenderImage, SharedString, Window};
@@ -144,11 +144,12 @@ pub fn fetch(key: &MediaKey) -> Result<Vec<u8>, String> {
     } else {
         fetch_http(key)?
     };
-    media_image_within_limits(&bytes)?;
-    // gpui rasterizes an SVG at twice its size (`SMOOTH_SVG_SCALE_FACTOR`).
     if sniff_format(&bytes) == Some(ImageFormat::Svg) {
-        let (w, h) = svg_dimensions(&bytes).unwrap_or((100, 100));
-        media_within_limits(bytes.len() as u64, Some((w.saturating_mul(2), h.saturating_mul(2))))?;
+        media_within_limits(bytes.len() as u64, None)?;
+        let size = crate::picture::svg_size(&bytes, MEDIA_MAX_PIXELS).ok_or("media: image dimensions unreadable")?;
+        media_within_limits(bytes.len() as u64, Some(size))?;
+    } else {
+        media_image_within_limits(&bytes)?;
     }
     Ok(bytes)
 }
@@ -307,6 +308,9 @@ impl Asset for MediaLoader {
             let err = |e: String| ImageCacheError::Asset(SharedString::from(e));
             let bytes = fetch(&source).map_err(err)?;
             let format = sniff_format(&bytes).ok_or_else(|| err(format!("{}: not an image", source.url)))?;
+            // `fetch` read an SVG's size already.
+            let bytes = if format == ImageFormat::Svg { Some(bytes) } else { crate::picture::for_gpui(format, bytes, MEDIA_MAX_PIXELS) };
+            let bytes = bytes.ok_or_else(|| err(format!("{}: too large or unreadable", truncate(&source.url))))?;
             Image::from_bytes(format, bytes).to_image_data(svg).map_err(|e| err(e.to_string()))
         }
     }
@@ -1109,9 +1113,9 @@ mod tests {
     #[test]
     fn svg_and_animated_images_meet_the_pixel_cap() {
         let data = |mime: &str, body: &[u8]| MediaKey { url: format!("data:{mime};base64,{}", crate::paint::natives::base64_encode(body)), ..Default::default() };
-        assert!(fetch(&data("image/svg+xml", br#"<svg width="20000" height="20000"/>"#)).unwrap_err().contains("pixels"));
-        assert!(fetch(&data("image/svg+xml", br#"<svg width="5000" height="5000"/>"#)).unwrap_err().contains("10000×10000"), "2x raster");
-        assert!(fetch(&data("image/svg+xml", br#"<svg width="24" height="24"/>"#)).is_ok());
+        assert!(fetch(&data("image/svg+xml", br#"<svg xmlns="http://www.w3.org/2000/svg" width="20000" height="20000"/>"#)).unwrap_err().contains("pixels"));
+        assert!(fetch(&data("image/svg+xml", br#"<?xml version="1.0"?><!-- <svg width="1" height="1"> --><svg xmlns="http://www.w3.org/2000/svg" width="5000" height="5000"/>"#)).unwrap_err().contains("10000×10000"), "2x raster");
+        assert!(fetch(&data("image/svg+xml", br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>"#)).is_ok());
         assert!(fetch(&data("image/png", b"\x89PNG\r\n\x1a\n\0\0")).unwrap_err().contains("unreadable"));
     }
 

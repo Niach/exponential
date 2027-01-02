@@ -960,6 +960,9 @@ impl Synth for Speaking {
     }
 }
 
+/// How long a voice waits whose driver showed no graphics card.
+const NO_CARD_RETRY: Duration = Duration::from_secs(300);
+
 /// How long a voice waits that found too little room on the graphics card.
 const TAKEN_RETRY: Duration = Duration::from_secs(60);
 
@@ -1004,8 +1007,8 @@ enum State {
     /// Not tried yet, or backing off until `retry_at`, and why.
     Idle { failures: u32, retry_at: Option<Instant>, why: String },
     /// No usable GPU on this machine: nothing is spoken. #EXP-2308: what was
-    /// found and why it can't speak. #ARC-106: a GPU that was only too slow
-    /// is tested again at `retry_at`; without one, not until a restart.
+    /// found and why it can't speak. #ARC-106: a GPU that was only too slow,
+    /// or not to be seen, is tested again at `retry_at`; without one, not until a restart.
     NoGpu { reason: String, retry_at: Option<Instant> },
     /// It was up once; whether it is loaded right now is not known here.
     Ready(Speaking),
@@ -1157,6 +1160,10 @@ fn coalesce(first: Job, rest: impl Iterator<Item = Job>, choice: &mut VoiceChoic
 
 /// Why [`bring_up`] did not finish; all but `NoGpu` are retried later.
 enum NotUp {
+    /// The driver is there and shows no card: it may have been out of memory
+    /// or just updated. Looked for again after [`NO_CARD_RETRY`], by the next
+    /// models process.
+    NoCard(String),
     /// #EXP-2308: no usable GPU, and why (the doctor's detail).
     NoGpu(String),
     /// #ARC-106: slower than real time so far, and why (the doctor's detail):
@@ -1177,8 +1184,8 @@ impl From<String> for NotUp {
     }
 }
 
-/// Probe, download, verify, load and warm up. `NotUp::NoGpu` = no usable
-/// GPU (permanent for this worker); any other `Err` = worth retrying later.
+/// Probe, download, verify, load and warm up. `NotUp::NoGpu` = no GPU that
+/// will do (permanent for this worker); any other `Err` = worth retrying later.
 ///
 /// `again` = it was up a moment ago, here or in the process before, and a reply waits for it:
 /// neither checked nor tested once more.
@@ -1214,8 +1221,13 @@ fn bring_up(data_dir: &Path, again: bool, progress: &mut dyn FnMut(u64, u64)) ->
             device_models::remember_gpu(data_dir, &biggest.description, biggest.total_bytes);
         }
         let seen: Vec<String> = gpus.iter().map(|gpu| format!("{} ({} MB)", gpu.description, gpu.total_bytes / 1_000_000)).collect();
-        eprintln!("ggml found {}", if seen.is_empty() { "none".to_string() } else { seen.join(", ") });
-        return Err(NotUp::NoGpu(too_small_reason(&gpus, etalk_crispasr::platform::gpu_backend())));
+        let reason = too_small_reason(&gpus, etalk_crispasr::platform::gpu_backend());
+        if gpus.is_empty() {
+            eprintln!("the driver shows no graphics card: looking again in {} min", NO_CARD_RETRY.as_secs() / 60);
+            return Err(NotUp::NoCard(reason));
+        }
+        eprintln!("ggml found {}", seen.join(", "));
+        return Err(NotUp::NoGpu(reason));
     };
     eprintln!("voice GPU: {} ({} MB, {} MB free)", gpu.description, gpu.total_bytes / 1_000_000, gpu.free_bytes / 1_000_000);
     // #EXP-2248: the Models section's hardware line.

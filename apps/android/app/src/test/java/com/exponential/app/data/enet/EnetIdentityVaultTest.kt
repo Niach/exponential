@@ -59,6 +59,7 @@ class EnetIdentityVaultTest {
         val sealer = FakeSealer()
         val first = EnetIdentityVault(slots, sealer, ::generate).identity("acct-1")!!
         sealer.key = 0x11 // the Keystore key is gone (restored onto another device)
+        EnetIdentityVault(slots, sealer, ::generate).let { assertNull(it.identity("acct-1", create = false)); assertTrue(it.keeps("acct-1")); assertFalse(it.keeps("acct-2")) }
         val second = EnetIdentityVault(slots, sealer, ::generate).identity("acct-1")!!
         assertFalse(first.contentEquals(second))
         assertArrayEquals(second, EnetIdentityVault(slots, sealer, ::generate).identity("acct-1"))

@@ -103,7 +103,7 @@ struct ShareSpecimens: View {
                     title: "Login crash on the settings page", descriptionText: "https://example.com/crash",
                     images: Self.images
                 ),
-                onSubmit: { _, _, _ in },
+                onSubmit: { _, _, _, _ in .filed },
                 onComplete: {},
                 openPicker: kind == "share-issue-picker"
             )

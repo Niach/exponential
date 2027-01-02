@@ -45,7 +45,6 @@ import {
   markPendingImageUploaded,
   uploadFitsTeam,
   stagePendingImages,
-  stageToasts,
   type PendingAttachment,
 } from "@/lib/pending-images"
 import {
@@ -57,6 +56,7 @@ import {
 } from "@/lib/steer-devices"
 import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { dismissUploadToast, toastRefusedPicks, uploadEach, uploadFailedToast, type UploadFailure } from "@/lib/upload-failures"
 import { composerTextAfterSend } from "@exp/domain-contract/composer-send"
 import { trpcErrorCode, trpcErrorMessage } from "@/lib/trpc-error"
 import { requestAgentLogin } from "@/components/agent-login-dialog"
@@ -386,13 +386,16 @@ export interface LaunchComposerModel {
   submit: () => Promise<void>
   /** #EXP-2696: the synced draft behind the field (its `state` for `new:`). */
   draft?: ComposerDraftField
-  /** #EXP-2696: drop the pending files (a discard). */
-  clearImages?: () => void
+  /** #EXP-2696: drop the pending files (a discard), or just the `sent`. */
+  clearImages?: (sent?: readonly PendingAttachment[]) => void
   /** #EXP-2696: a reopened draft's files (already uploaded) join the strip
    *  behind what it holds; an id already there is skipped. */
   restoreImages?: (images: PendingAttachment[]) => void
-  /** #EXP-2696: the strip once the eager uploads in flight landed. */
-  settledImages?: () => Promise<PendingAttachment[]>
+  /** #EXP-3045: every pending file uploaded into the team, null = one
+   *  failed (it stays, the toast names it and offers `retry`). */
+  uploadImages?: (teamId: string, retry: () => void) => Promise<PendingAttachment[] | null>
+  /** #EXP-3045: its Retry no longer fits (another tab). */
+  dismissUploadToast?: () => void
 }
 
 export function useLaunchComposer({
@@ -476,8 +479,13 @@ export function useLaunchComposer({
   const [images, setImages] = useState<PendingAttachment[]>(() => initialImages ?? [])
   const [repoId, setRepoId] = useState(``)
   const [sending, setSending] = useState(false)
+  // The strip as of now: every write goes through `updateImages`, so an
+  // upload that just landed is known before the next render.
   const imagesRef = useRef(images)
-  imagesRef.current = images
+  const updateImages = useCallback((change: (current: PendingAttachment[]) => PendingAttachment[]) => {
+    imagesRef.current = change(imagesRef.current)
+    setImages(imagesRef.current)
+  }, [])
   const uploadTeamRef = useRef(``)
 
   // ── Data ──────────────────────────────────────────────────────────────────
@@ -557,7 +565,8 @@ export function useLaunchComposer({
   const designPick = useComposerDesignPick(effectiveTeamId, repoId || null)
   effectiveTeamRef.current = effectiveTeamId
   // #EXP-2696: where an eager upload lands (the send's own team).
-  uploadTeamRef.current = recipient?.teamId ?? effectiveTeamId
+  const uploadTeam = recipient?.teamId ?? effectiveTeamId
+  uploadTeamRef.current = uploadTeam
   // #EXP-2782: the Assistant has no team scope (always every team).
   const teams: ComposerTeamsBinding | null = homeTeams && recipient === null
       ? {
@@ -858,10 +867,10 @@ export function useLaunchComposer({
   const stageFiles = (files: File[], draft: string, caret: number) => {
     const staged = stagePendingImages(imagesRef.current, files, draft, caret)
     if (staged.added > 0) {
-      setImages(staged.images)
+      updateImages(() => staged.images)
       setText(staged.text)
     }
-    for (const message of stageToasts(staged)) toast.error(message)
+    toastRefusedPicks(files, staged.taken)
     return staged.caret
   }
 
@@ -874,7 +883,7 @@ export function useLaunchComposer({
     (url: string, caret: number = text.length) => {
       const dropped = dropPendingImage(imagesRef.current, url, text, caret)
       if (dropped.images !== imagesRef.current) URL.revokeObjectURL(url)
-      setImages(dropped.images)
+      updateImages(() => dropped.images)
       setText(dropped.text)
       return dropped.caret
     },
@@ -901,27 +910,87 @@ export function useLaunchComposer({
   const eagerRef = useRef(new Map<string, Promise<void>>())
   const onUploadedRef = useRef(onUploaded)
   onUploadedRef.current = onUploaded
+  // #EXP-3045: a send is uploading: it says what failed.
+  const uploadingRef = useRef(0)
+  const mountedRef = useRef(true)
+  const uploadToast = useRef<string | number | null>(null)
   useEffect(() => {
-    if (!eagerUploads) return
-    const teamId = uploadTeamRef.current
-    if (!teamId) return
-    for (const image of images) {
-      if (image.uploadedId || eagerRef.current.has(image.url)) continue
-      const task = uploadTeamSessionImageFile(teamId, image.file)
-        .then((uploaded) => {
-          setImages((current) => markPendingImageUploaded(current, image.url, uploaded.id, uploaded.filename, teamId))
-          onUploadedRef.current?.(uploaded.id, teamId)
-        })
-        .catch((error: unknown) => {
-          // The send uploads it again (and says so if that fails too).
-          failedAction(`upload`, `the attachment`, error)
-        })
-        .finally(() => {
-          eagerRef.current.delete(image.url)
-        })
-      eagerRef.current.set(image.url, task)
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      // Its Retry has no composer any more.
+      dismissUploadToast(uploadToast)
     }
-  }, [eagerUploads, images])
+  }, [])
+  const uploadImage = async (teamId: string, image: PendingAttachment) => {
+    const uploaded = await uploadTeamSessionImageFile(teamId, image.file)
+    updateImages((current) => markPendingImageUploaded(current, image.url, uploaded.id, uploaded.filename, teamId))
+    onUploadedRef.current?.(uploaded.id, teamId)
+  }
+  const eagerFailed = useRef(new Set<string>())
+  const uploadEager = () => {
+    const teamId = uploadTeamRef.current
+    if (!eagerUploads || !teamId) return
+    const batch = imagesRef.current.filter((image) => !image.uploadedId && !eagerRef.current.has(image.url) && !eagerFailed.current.has(image.url))
+    if (batch.length === 0) return
+    const failures: (UploadFailure & { url: string })[] = []
+    const tasks = batch.map((image) => {
+      const task = uploadImage(teamId, image)
+        .catch((error: unknown) => {
+          // Once: from here on it is Retry's or the send's.
+          eagerFailed.current.add(image.url)
+          failures.push({ file: image.file, url: image.url, error })
+        })
+        .finally(() => void eagerRef.current.delete(image.url))
+      eagerRef.current.set(image.url, task)
+      return task
+    })
+    void Promise.all(tasks).then(() => {
+      // The file stays in the strip; the send uploads it again too.
+      const kept = failures.filter(({ url }) => imagesRef.current.some((image) => image.url === url))
+      if (uploadingRef.current > 0) return
+      uploadFailedToast(kept, {
+        slot: uploadToast,
+        retry: mountedRef.current
+          ? () => {
+              eagerFailed.current.clear()
+              uploadEagerRef.current()
+            }
+          : undefined,
+      })
+    })
+  }
+  const uploadEagerRef = useRef(uploadEager)
+  uploadEagerRef.current = uploadEager
+  useEffect(() => uploadEagerRef.current(), [eagerUploads, images, uploadTeam])
+
+  /** #EXP-3045: the strip as of now, every file landed in `teamId`. What
+   *  landed there before is not sent twice, every file is tried, and one
+   *  that fails stays in the strip: null, and the toast names it. */
+  const uploadImages = async (teamId: string, retry: () => void): Promise<PendingAttachment[] | null> => {
+    const urls = imagesRef.current.map((image) => image.url)
+    const now = (url: string) => imagesRef.current.find((image) => image.url === url)
+    uploadingRef.current += 1
+    try {
+      const failed = await uploadEach(urls, async (url) => {
+        await eagerRef.current.get(url)
+        const image = now(url)
+        if (image && !uploadFitsTeam(image, teamId)) await uploadImage(teamId, image)
+      })
+      const failures = failed.flatMap(({ item, error }) => {
+        const image = now(item)
+        return image ? [{ file: image.file, error }] : []
+      })
+      if (failures.length > 0) {
+        uploadFailedToast(failures, { slot: uploadToast, retry: mountedRef.current ? retry : undefined })
+        return null
+      }
+      dismissUploadToast(uploadToast)
+      return urls.flatMap((url) => now(url) ?? [])
+    } finally {
+      uploadingRef.current -= 1
+    }
+  }
 
   // ── Gate ──────────────────────────────────────────────────────────────────
 
@@ -962,28 +1031,11 @@ export function useLaunchComposer({
     setSending(true)
     const retry = () => void submitRef.current()
     try {
-      // Upload sequentially, keeping each id as it lands: a mid-batch
-      // failure keeps the composer intact and a retry uploads the rest.
-      // #EXP-2696: the eager uploads still in flight land first.
-      if (eagerRef.current.size > 0) await Promise.all([...eagerRef.current.values()])
-      let current = imagesRef.current
+      // The files first: a failure keeps the composer intact and a retry
+      // uploads the rest.
       // #EXP-1714: into the Assistant's own (personal) team, where its chat claims them.
-      const uploadTeamId = recipient?.teamId ?? effectiveTeamId
-      try {
-        for (const image of current) {
-          if (uploadFitsTeam(image, uploadTeamId)) continue
-          const uploaded = await uploadTeamSessionImageFile(uploadTeamId, image.file)
-          const team = image.uploadTeamId === undefined ? undefined : uploadTeamId
-          current = markPendingImageUploaded(current, image.url, uploaded.id, uploaded.filename, team)
-          // The live strip, not the snapshot: a pick added or removed
-          // meanwhile keeps its edit (composer-send.json).
-          setImages((images) => markPendingImageUploaded(images, image.url, uploaded.id, uploaded.filename, team))
-          if (team) onUploadedRef.current?.(uploaded.id, team)
-        }
-      } catch (error) {
-        failedAction(`upload`, `the attachment`, error, { retry })
-        return
-      }
+      const current = await uploadImages(recipient?.teamId ?? effectiveTeamId, retry)
+      if (!current) return
       const attachmentIds = current
         .map((image) => image.uploadedId)
         .filter((id): id is string => Boolean(id))
@@ -1041,7 +1093,7 @@ export function useLaunchComposer({
   const clearSent = (sentText: string, sentImages: readonly PendingAttachment[]) => {
     const gone = new Set(sentImages.map((image) => image.url))
     for (const url of gone) URL.revokeObjectURL(url)
-    setImages((images) => images.filter((image) => !gone.has(image.url)))
+    updateImages((images) => images.filter((image) => !gone.has(image.url)))
     setText((current) => composerTextAfterSend(sentText, current), { now: true })
     setSubject(null)
   }
@@ -1095,16 +1147,15 @@ export function useLaunchComposer({
     busy,
     submit,
     draft,
-    clearImages: () => {
-      for (const image of imagesRef.current) URL.revokeObjectURL(image.url)
-      setImages([])
+    clearImages: (sent) => {
+      const gone = new Set((sent ?? imagesRef.current).map((image) => image.url))
+      for (const url of gone) URL.revokeObjectURL(url)
+      updateImages((current) => current.filter((image) => !gone.has(image.url)))
     },
-    settledImages: async () => {
-      if (eagerRef.current.size > 0) await Promise.all([...eagerRef.current.values()])
-      return imagesRef.current
-    },
+    uploadImages,
+    dismissUploadToast: () => dismissUploadToast(uploadToast),
     restoreImages: (restored) => {
-      setImages((current) => {
+      updateImages((current) => {
         const have = new Set(current.map((image) => image.uploadedId).filter(Boolean))
         const fresh = restored.filter((image) => !have.has(image.uploadedId))
         for (const image of restored) if (!fresh.includes(image)) URL.revokeObjectURL(image.url)

@@ -21,13 +21,29 @@ pub struct HolderWindows {
 }
 
 impl HolderWindows {
-    /// The page a toplevel of `app` titled `title` holds.
+    /// The page a toplevel of `app` titled `title` holds; a team app's window
+    /// is that app's on the panel ([`HolderWindows::team_app`]).
     pub fn page(&self, app: &str, title: &str) -> Option<&WindowMeta> {
+        if self.app_id.is_empty() {
+            return None;
+        }
+        self.windows.iter().find(|meta| meta.title == title && (app == self.app_id || app_of(meta) == Some(app)))
+    }
+
+    /// The team app (its id) a toplevel of `app` titled `title` holds. None
+    /// while another page has the same title: which one it is, is not known.
+    pub fn team_app(&self, app: &str, title: &str) -> Option<&str> {
         if self.app_id.is_empty() || app != self.app_id {
             return None;
         }
-        self.windows.iter().find(|meta| meta.title == title)
+        let mut pages = self.windows.iter().filter(|meta| meta.title == title);
+        let page = pages.next()?;
+        pages.next().is_none().then(|| app_of(page)).flatten()
     }
+}
+
+fn app_of(meta: &WindowMeta) -> Option<&str> {
+    meta.key.strip_prefix("app:")
 }
 
 /// How long the shell waits before asking a holder that is not there (or
@@ -89,5 +105,18 @@ mod tests {
         assert_eq!(holder.page("firefox", "Desktop"), None, "another app's window");
         assert_eq!(holder.page("at.exponential", "Exponential"), None, "no page by that title");
         assert_eq!(HolderWindows::default().page("", "Desktop"), None);
+    }
+
+    #[test]
+    fn a_team_apps_toplevel_is_that_apps() {
+        let meta = |key: &str, title: &str| WindowMeta { key: key.into(), kind: "app".into(), icon: "nav-apps".into(), title: title.into(), team: None, team_id: None };
+        let mut holder = HolderWindows { app_id: "at.exponential".into(), windows: vec![meta("app:a1", "Standup"), meta("board:b1", "Desktop")] };
+        assert_eq!(holder.team_app("at.exponential", "Standup"), Some("a1"));
+        assert_eq!(holder.team_app("at.exponential", "Desktop"), None, "a page of Exponential's");
+        assert_eq!(holder.team_app("firefox", "Standup"), None, "another app's window");
+        assert_eq!(holder.page("a1", "Standup").map(|m| m.key.as_str()), Some("app:a1"), "its preview still finds the page");
+        assert_eq!(holder.page("a1", "Desktop"), None);
+        holder.windows.push(meta("board:b2", "Standup"));
+        assert_eq!(holder.team_app("at.exponential", "Standup"), None, "a board of the same name");
     }
 }

@@ -50,5 +50,8 @@ pinned app. `test-tagkeep.sh` checks that in a dry run (CI: `test.yml` › `rele
 running container carries the image revision `<sha>`; staging must be on it and healthy before
 prod's tag is even set.
 
+**Container limits:** a memory limit changed in Coolify (`limits_memory`, `limits_memory_swap`) takes effect
+with the next deploy; check it afterwards with `docker inspect -f '{{.HostConfig.Memory}}' <container>`.
+
 GitHub's API quota is shared by every session on one login: the scripts watch landings with
 `git fetch` and images in the registry, and poll `gh` at most every 5 minutes.

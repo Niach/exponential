@@ -14,7 +14,6 @@
 //! open).
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use chrono::NaiveDate;
 use gpui::{
@@ -30,7 +29,6 @@ use domain::rows::{Label, User};
 use domain::{IssuePriority, IssueStatus};
 
 use crate::icons::{option_icon, registry, ExpIcon};
-use crate::markdown::image_paste::{self, StagedImage};
 use crate::pickers::chip_button;
 use crate::queries;
 
@@ -597,140 +595,59 @@ pub(crate) fn display_name(user: &User) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// The post-create pipeline
+// The create
 // ---------------------------------------------------------------------------
 
-/// Everything one create needs after the form is read. Built on the UI
-/// thread, consumed on the background executor.
-pub(crate) struct CreateJob {
-    /// The wire input, images already STRIPPED from `description`.
-    pub(crate) input: api::issues::IssuesCreateInput,
-    /// The description as typed, `draft://` images included — the source the
-    /// post-create rewrite runs over.
-    pub(crate) markdown: String,
-    /// What `input.description` actually carries; a rewrite that comes back
-    /// identical skips the follow-up update.
-    pub(crate) stripped_description: String,
-    pub(crate) staged_images: Vec<StagedImage>,
-    /// EXP-335: queued draft files, uploaded post-create: `(filename,
-    /// content type, bytes, as_file)`; EXP-1247: `as_file` = picked through
-    /// the FILE button, stamped so an image stays a Files row.
-    pub(crate) staged_files: Vec<(String, String, Arc<Vec<u8>>, bool)>,
-}
-
-/// Create the issue, then resolve its staged content, then wait for the row
-/// to be VISIBLE in the synced collection (§4.1) before calling `on_done`
-/// with its id. Per-item upload failures are logged and tolerated — they
-/// never fail the created issue (web parity).
+/// Create the issue, then wait for the row to be VISIBLE in the synced
+/// collection (§4.1) before calling `on_done` with its id. Its files and
+/// pictures are uploaded BEFORE this, so `input` names them already
+/// (`attachment_ids`, `draft_id`): a file that fails leaves nothing created.
 ///
-/// `on_done` receives `Err(user message)` when the create itself failed; the
-/// caller owns what happens next (the dialog navigates, the inline composer
-/// clears itself and stays open).
+/// `check_first` = `input`'s draft, when a create before this one got no
+/// answer: the server refuses to save a draft it made an issue of, and then
+/// that issue is the answer, never a second one.
+///
+/// `on_done` receives `Err` when the create itself failed; the caller owns
+/// what happens next (the dialog navigates, the inline composer clears itself
+/// and stays open).
 pub(crate) fn spawn_create(
-    job: CreateJob,
+    input: api::issues::IssuesCreateInput,
+    check_first: Option<api::issue_drafts::IssueDraftUpsertInput>,
     window: &mut Window,
     cx: &mut App,
-    on_done: impl FnOnce(Result<String, SharedString>, &mut Window, &mut App) + 'static,
+    on_done: impl FnOnce(Result<String, CreateFailed>, &mut Window, &mut App) + 'static,
 ) {
     let Some(trpc) = queries::trpc_client(cx) else {
         // Deliberately synchronous: there is nothing to await.
-        on_done(Err("Not signed in.".into()), window, cx);
+        on_done(Err(CreateFailed { message: "Not signed in.".into(), unanswered: check_first.is_some() }), window, cx);
         return;
     };
-    // `TrpcClient` is not `Clone` — a second one for the post-create
-    // description update (cheap: an `Agent` + two `Arc`s, §5.7).
-    let trpc_update = queries::trpc_client(cx);
-    let transport = queries::attachment_transport(cx);
-    let transport_files = transport.clone();
-    let CreateJob {
-        input,
-        markdown,
-        stripped_description,
-        staged_images,
-        staged_files,
-    } = job;
-
     window
         .spawn(cx, async move |window| {
             let result = window
                 .background_executor()
-                .spawn(async move { api::issues::issues_create(&trpc, &input) })
+                .spawn(async move {
+                    if let Some(draft) = check_first {
+                        api::issue_drafts::issue_drafts_upsert(&trpc, &draft).map_err(|err| (err, Some(draft.id)))?;
+                    }
+                    api::issues::issues_create(&trpc, &input).map_err(|err| (err, None))
+                })
                 .await;
-            let output = match result {
-                Ok(output) => output,
-                Err(err) => {
-                    let message: SharedString = err.user_message().into();
-                    let _ = window.update(|window, cx| on_done(Err(message), window, cx));
+            let issue_id = match result {
+                Ok(output) => output.issue.id,
+                Err((err, checked)) => {
+                    let made = match &checked {
+                        Some(draft_id) if err.is_conflict() => issue_of_draft(draft_id, window).await,
+                        _ => None,
+                    };
+                    let done = made.ok_or_else(|| CreateFailed {
+                        message: err.user_message().into(),
+                        unanswered: checked.is_some() || err.is_unanswered(),
+                    });
+                    let _ = window.update(|window, cx| on_done(done, window, cx));
                     return;
                 }
             };
-            let issue_id = output.issue.id.clone();
-
-            // Post-create image resolution (web parity: per-image failures
-            // are tolerated — failed drafts drop out of the description).
-            if let (false, Some(transport), Some(trpc_update)) =
-                (staged_images.is_empty(), transport, trpc_update)
-            {
-                let upload_issue = issue_id.clone();
-                window
-                    .background_executor()
-                    .spawn(async move {
-                        let mut resolved = std::collections::HashMap::new();
-                        for image in &staged_images {
-                            match transport.upload(
-                                &upload_issue,
-                                &image.filename,
-                                &image.content_type,
-                                &image.bytes,
-                            ) {
-                                Ok(uploaded) => {
-                                    resolved.insert(image.draft_url.clone(), uploaded.url);
-                                }
-                                Err(err) => {
-                                    log::warn!("[ui] draft image upload failed: {err}");
-                                }
-                            }
-                        }
-                        // Rewrite the uploads in, drop the failures.
-                        let rewritten = image_paste::rewrite_image_urls(&markdown, &resolved);
-                        let final_description = image_paste::strip_draft_images(&rewritten);
-                        if final_description == stripped_description {
-                            return; // nothing survived — no update
-                        }
-                        let mut update =
-                            api::issues::IssuesUpdateInput::new(upload_issue.clone());
-                        update.description = if final_description.is_empty() {
-                            api::Patch::Null
-                        } else {
-                            api::Patch::Set(final_description)
-                        };
-                        if let Err(err) = api::issues::issues_update(&trpc_update, &update) {
-                            log::warn!("[ui] draft description update failed: {err}");
-                        }
-                    })
-                    .await;
-            }
-
-            // EXP-335: the queued non-image files (web draftFiles parity).
-            if let (false, Some(transport)) = (staged_files.is_empty(), transport_files) {
-                let upload_issue = issue_id.clone();
-                window
-                    .background_executor()
-                    .spawn(async move {
-                        for (filename, content_type, bytes, as_file) in &staged_files {
-                            let uploaded = if *as_file {
-                                transport.upload_as_file(&upload_issue, filename, content_type, bytes)
-                            } else {
-                                transport.upload(&upload_issue, filename, content_type, bytes)
-                            };
-                            if let Err(err) = uploaded {
-                                log::warn!("[ui] draft file upload failed: {err}");
-                            }
-                        }
-                    })
-                    .await;
-            }
-
             // Gated path (§4.1): hand the id back only once the row is
             // visible in the synced collection.
             let issues = window
@@ -742,6 +659,33 @@ pub(crate) fn spawn_create(
             let _ = window.update(|window, cx| on_done(Ok(issue_id), window, cx));
         })
         .detach();
+}
+
+/// Why a create did not go through.
+pub(crate) struct CreateFailed {
+    pub(crate) message: SharedString,
+    /// It may have all the same: the next one checks first.
+    pub(crate) unanswered: bool,
+}
+
+/// The issue the server made of `draft_id`, once it has synced (bounded).
+async fn issue_of_draft(draft_id: &str, window: &mut gpui::AsyncWindowContext) -> Option<String> {
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+    const POLL: std::time::Duration = std::time::Duration::from_millis(60);
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    loop {
+        let found = window
+            .update(|_, cx| {
+                let issues = sync::Store::global(cx).collections().issues.read(cx);
+                let found = issues.iter().find(|issue| issue.draft_id.as_deref() == Some(draft_id)).map(|issue| issue.id.clone());
+                found
+            })
+            .ok()?;
+        if found.is_some() || std::time::Instant::now() >= deadline {
+            return found;
+        }
+        window.background_executor().timer(POLL).await;
+    }
 }
 
 #[cfg(test)]

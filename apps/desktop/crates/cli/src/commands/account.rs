@@ -26,7 +26,7 @@ pub fn logout(args: &[String]) -> CommandResult {
         } else {
             // EXP-1457: this machine's daemon install leaves the eNet
             // registry (before the session it authenticates with goes).
-            steer::enet::revoke_stored_blocking(
+            let _ = steer::enet::revoke_stored_blocking(
                 &ctx.trpc,
                 &steer::enet::identity_path(&ctx.data_dir, &ctx.account.id, steer::enet::InstallKind::Daemon),
             );

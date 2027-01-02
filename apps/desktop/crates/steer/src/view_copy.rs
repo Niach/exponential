@@ -180,6 +180,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// #ARC-134: the pictures' memory limit lets a lossless WebP through.
+    #[test]
+    fn a_big_lossless_webp_gets_a_copy_too() {
+        let dir = temp_dir("webp");
+        let original = dir.join("big.webp");
+        noisy_png(&original, 1170, 2532);
+        let picture = image::load_from_memory(&std::fs::read(&original).unwrap()).unwrap();
+        picture.save_with_format(&original, image::ImageFormat::WebP).unwrap();
+        assert!(write_view_copy(&original).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_small_image_gets_no_copy() {
         let dir = temp_dir("small");

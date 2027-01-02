@@ -73,6 +73,14 @@ pub struct Ede {
     /// What is on its way in or out on the monitors (#AOS-32).
     pub motion: crate::motion::Motion,
     pub pointer_devices: crate::pointer_devices::PointerDevices,
+    /// #AOS-22: the screens the person switched off.
+    pub outputs_off: crate::outputs_off::OutputsOff,
+    /// #AOS-15: sticky, slow and bounce keys, the number pad as a mouse.
+    pub typing_aids: crate::typing_aids::TypingAids,
+    /// #AOS-15: the input method the person chose.
+    pub input_method_run: crate::input_method_run::InputMethodRun,
+    /// How much larger the monitor under the pointer is shown.
+    pub zoom: crate::zoom::Zoom,
     /// Commands started once clients can connect (after Xwayland is up).
     pub autostart: Vec<Vec<String>>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
@@ -132,6 +140,7 @@ pub struct Ede {
     pub ipc: crate::ipc::Ipc,
     /// Alt+Tab, Super, the media keys: what the shell answers ([`crate::hotkeys`]).
     pub hotkeys: crate::hotkeys::Hotkeys,
+    pub drag_keys: crate::drag_keys::DragKeys,
     /// #EDE-246: the pointer against the hot corners.
     pub corners: crate::hot_corners::HotCorners,
     /// The windows Show desktop sent to the taskbar ([`Ede::toggle_desktop`]).
@@ -272,6 +281,7 @@ impl Ede {
 
     pub fn new(display: Display<Ede>, loop_handle: LoopHandle<'static, Ede>, loop_signal: LoopSignal, config: Config) -> Self {
         let dh = display.handle();
+        let zoom = crate::zoom::Zoom::new(&config.zoom);
 
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
@@ -364,6 +374,10 @@ impl Ede {
             vt_switch: None,
             motion: Default::default(),
             pointer_devices: Default::default(),
+            outputs_off: Default::default(),
+            typing_aids: Default::default(),
+            input_method_run: Default::default(),
+            zoom,
             autostart: Vec::new(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_importer: None,
@@ -392,6 +406,7 @@ impl Ede {
             virtual_keyboard_state: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<Self, _>(&dh, on_person_input_method),
             input_methods: crate::InputMethods::system(),
             ipc: crate::ipc::Ipc::default(),
+            drag_keys: Default::default(),
             hotkeys: crate::hotkeys::Hotkeys::default(),
             corners: Default::default(),
             desktop_shown: Vec::new(),
@@ -488,6 +503,7 @@ impl Ede {
         for argv in std::mem::take(&mut self.autostart) {
             self.spawn(&argv);
         }
+        self.start_input_method();
     }
 
     /// Starts `argv` as our client: our Wayland socket, our Xwayland (never
@@ -546,6 +562,10 @@ impl Ede {
         cmd.args(args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY").env_remove("XAUTHORITY");
         if let Some(socket) = &self.socket_name {
             cmd.env("WAYLAND_DISPLAY", socket);
+        }
+        // #AOS-15: an app finds the person's input method.
+        if let Some(method) = self.config.input_method.r#use {
+            cmd.envs(method.environment());
         }
         // #EDE-172 (P4): the helpers' units stay off, a helper run by hand knows it is none.
         if self.helpers.on {
@@ -609,6 +629,7 @@ impl Ede {
         self.sealed_rehome();
         self.sealed_prompts_rehome();
         self.sealed_prompts_moved(&sealed);
+        self.windows_back(output);
         self.update_x11_scale();
         self.output_changed(output.name());
     }
@@ -619,11 +640,13 @@ impl Ede {
     pub fn remove_output(&mut self, output: &Output) {
         let sealed = self.sealed_places();
         let before = self.laid_out();
+        let left = self.windows_leaving(output);
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
         self.sealed_prompts_off(output);
         self.layers_off(output);
         self.relayout(&before);
+        self.windows_left(left);
         self.pointer_onto_outputs();
         self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();

@@ -110,15 +110,19 @@
 
 mod accent;
 mod accounts;
+mod applets;
 mod captures;
+mod choose;
 mod clipboard;
 mod nvml;
 mod engine;
+mod extensions_page;
 mod holder_windows;
 mod holder_feeds;
 mod assistant_chat;
 mod composer;
 mod link_router;
+mod look;
 mod pages;
 mod holder_docs;
 mod voice_tray;
@@ -139,8 +143,10 @@ mod device_applet;
 mod computer_rows;
 mod display_confirm;
 mod display_layout;
+mod identify;
 mod inbox;
 mod off_loop;
+mod grounds;
 mod settings;
 mod settings_pages;
 mod shortcuts_page;
@@ -470,6 +476,9 @@ struct Shell {
     first_output: Option<(i32, i32, i32, i32)>,
     /// #EDE-250: a Display page change waiting for Keep.
     display_confirm: display_confirm::Confirm,
+    identify: identify::Identify,
+    /// Refused display changes: the page shows the old values again.
+    display_refused: u64,
     /// #EDE-313: the Display page's arrangement canvas.
     display_layout: display_layout::Layout,
     /// #EDE-255: since when each urgent button (by its key) asks for
@@ -549,7 +558,7 @@ struct Shell {
     /// #EXP-2782: what the Engine runs now (`local:<id>`, `login:<account>`;
     /// none: nothing booted), so a store change re-boots only when it moves.
     engine_on: Option<String>,
-    /// #VAPP-273: the apps on the Engine (their windows and widgets).
+    /// #VAPP-273: the login's team apps on the Engine (their windows and widgets).
     engine: Option<engine::SharedEngine>,
     /// #EDE-141: the desktop agent's seats on the running apps: replaced at
     /// every Engine boot, empty after a shutdown.
@@ -591,6 +600,8 @@ struct Shell {
     settings_nav: system_settings::Nav,
     /// #AOS-15: Keyboard › Shortcuts between two writes.
     shortcuts: shortcuts_page::Page,
+    /// #AOS-5: Settings › Extensions: the store as last read.
+    extensions: extensions_page::Page,
     /// #EDE-359: the holder page an Exponential module of System Settings
     /// draws (the Agents module), and where its documents land.
     holder_doc: holder_docs::Shared,
@@ -730,10 +741,137 @@ fn settings_reread(shell: &SharedShell, refused: bool, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// #AOS-15: Color › Add profile: the file chooser, then the picked file
+/// among the person's own profiles.
+fn color_profile_add(shell: &SharedShell, cx: &mut App) {
+    let window = shell.borrow().surfaces.region(system_settings::DOCUMENT).map(|r| r.handle.into());
+    let picked = choose::files(false, window, cx);
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let from = match picked.await {
+            Ok(paths) => paths.into_iter().next(),
+            Err(e) => return cx.update(|cx| failed_action(&shell, "open", "the file chooser", &e, cx)),
+        };
+        let Some(from) = from else { return };
+        let added = blocking::unblock(move || {
+            let folder = ede_protocol::color::own_folder().ok_or("there is no home folder")?;
+            settings_pages::add_color_profile(&from, &folder)
+        })
+        .await;
+        cx.update(|cx| {
+            if let Err(e) = &added {
+                failed_action(&shell, "add", "the profile", e, cx);
+            }
+            settings_reread(&shell, false, cx);
+        });
+    })
+    .detach();
+}
+
+/// The screens the Color page lists, while it is open.
+fn color_screens(shell: &SharedShell, outputs: &[ede_protocol::OutputInfo]) {
+    let open = !shell.borrow().demo && shell.borrow().settings_nav.state.module == "color";
+    if open {
+        settings_pages::set_color_screens(outputs);
+        let pages = settings_pages::pages_json();
+        shell.borrow_mut().feed.set("/pages", pages);
+    }
+}
+
+/// #AOS-15: a switch of Applets, or an applet dragged to another place:
+/// kept, and the panel drawn with it.
+fn applets_set(shell: &SharedShell, args: &Value, cx: &mut App) {
+    let arg = |key: &str| args.get(key).and_then(Value::as_str);
+    let now = applets::now();
+    let next = match (arg("key"), args.get("value").and_then(Value::as_bool)) {
+        (Some("move"), _) => now.with_move(arg("id").unwrap_or_default(), arg("before"), arg("after")),
+        (Some(id), Some(on)) => now.with_shown(id, on),
+        _ => Err("an applet and whether it shows".into()),
+    };
+    let demo = shell.borrow().demo;
+    let kept = next.and_then(|next| if demo { Ok(next) } else { settings::try_persist_shell(next.saved()).map(|()| next) });
+    let refused = match kept {
+        Ok(next) => {
+            applets::set(next);
+            apply_change(shell, Change::Applied { name: applets::PANEL.into(), commit: None }, cx);
+            false
+        }
+        Err(e) => {
+            failed_action(shell, "save", "the setting", &e, cx);
+            true
+        }
+    };
+    settings_reread(shell, refused, cx);
+}
+
 /// #AOS-15: `/shortcuts` as the file and the page have it.
 fn shortcuts_feed(shell: &SharedShell) {
     let feed = shell.borrow().shortcuts.feed(&settings::read_table());
     shell.borrow_mut().feed.set("/shortcuts", feed);
+}
+
+/// #AOS-5: `/extensions`, with the packages in the apps folder as they are now.
+fn extensions_feed(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().demo {
+        return;
+    }
+    let feed = shell.borrow().extensions.feed(&app_host::store::all_installed(&engine::apps_dir()));
+    shell.borrow_mut().feed.set("/extensions", feed);
+    refresh(shell, cx);
+}
+
+/// #AOS-5: Settings › Extensions opened, or Try again: the store is read.
+fn extensions_open(shell: &SharedShell, cx: &mut App) {
+    let read = !shell.borrow().demo && shell.borrow_mut().extensions.open();
+    extensions_feed(shell, cx);
+    if !read {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let store = blocking::unblock(|| app_host::store::Store::open().map(|store| store.packages)).await;
+        cx.update(|cx| {
+            shell.borrow_mut().extensions.read(store);
+            extensions_feed(&shell, cx);
+        });
+    })
+    .detach();
+}
+
+/// #AOS-5: a press on Settings › Extensions. The folder's watcher starts,
+/// replaces or stops the app.
+fn extensions_press(shell: &SharedShell, key: &str, id: &str, cx: &mut App) {
+    if shell.borrow().demo {
+        return;
+    }
+    match key {
+        "open" => return extensions_open(shell, cx),
+        "install" if shell.borrow_mut().extensions.install(id) => {
+            let (shell, id) = (shell.clone(), id.to_string());
+            cx.spawn(async move |cx| {
+                let wanted = id.clone();
+                let done = blocking::unblock(move || app_host::store::Store::open()?.install(&engine::apps_dir(), &wanted)).await;
+                cx.update(|cx| {
+                    let failed = shell.borrow_mut().extensions.installed(&id, done);
+                    if let Some((name, why)) = failed {
+                        failed_action(&shell, "install", &name, &why, cx);
+                    }
+                    extensions_feed(&shell, cx);
+                });
+            })
+            .detach();
+        }
+        "remove" => shell.borrow_mut().extensions.ask_remove(Some(id)),
+        "keep" => shell.borrow_mut().extensions.ask_remove(None),
+        "confirm" => {
+            let id = shell.borrow_mut().extensions.take_removing();
+            if let Some(Err(why)) = id.map(|id| app_host::store::remove(&engine::apps_dir(), &id)) {
+                failed_action(shell, "remove", "the extension", &why, cx);
+            }
+        }
+        _ => return,
+    }
+    extensions_feed(shell, cx);
 }
 
 /// #AOS-15: a press on Keyboard › Shortcuts, or what the recorded keys did.
@@ -958,7 +1096,8 @@ impl HostPlugin for Host {
         // #EDE-255: the taskbar List's `move` {id, before | after} is an
         // event: its payload reaches the context, the function takes it.
         // #AOS-15: a KeyRecorder sets its own `recording` only beside an event.
-        if event.name == "ede_taskbar_move" || event.name == "ede_shortcut" {
+        // The applets' List is one of the settings (`ede_settings`).
+        if ["ede_taskbar_move", "ede_shortcut", "ede_settings"].contains(&event.name.as_str()) {
             let call = FunctionCallEvent { surface_id: event.surface_id.clone(), component_id: event.component_id.clone(), name: event.name.clone(), args: event.context.clone() };
             self.on_function_call(&call, cx);
             return;
@@ -1360,10 +1499,13 @@ impl Host {
                         for (name, setting) in kept {
                             persist_display(&shell, &name, &setting, cx);
                         }
+                        // The running config is the file again: a screen that
+                        // goes on later comes up as it was kept.
+                        with_ede(&self.shell, |ede| ede.call(ede_protocol::Request::ReloadConfig));
                     }
                     Some("revert") => {
                         let back = self.shell.borrow_mut().display_confirm.revert();
-                        apply_display(&self.shell, &back);
+                        let _ = apply_display(&self.shell, &back);
                     }
                     // #EDE-318: Make primary applies and is written at once
                     // (nothing to take back: the taskbar moves).
@@ -1380,14 +1522,21 @@ impl Host {
                             let mode = args.get("mode").and_then(Value::as_str).map(String::from);
                             let transform = args.get("transform").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from);
                             let scale = args.get("scale").and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|t| t.parse().ok())));
+                            let enabled = args.get("enabled").and_then(|e| e.as_bool().or_else(|| e.as_str().and_then(|t| t.parse().ok())));
                             let current = current_output_setting(&self.shell.borrow(), &output);
                             // A Select fires `change` as it opens (the value it has):
                             // no change, no question.
                             let same_mode = mode.is_none() || mode == current.mode;
                             let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
                             let same_transform = transform.is_none() || transform == current.transform;
-                            if !(same_mode && same_scale && same_transform) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform });
+                            if let Some(on) = enabled {
+                                if current.enabled != Some(on) {
+                                    let changes = display_switch(&self.shell.borrow(), &output, on);
+                                    let step = self.shell.borrow_mut().display_confirm.change_many(changes);
+                                    display_step(&shell, step, cx);
+                                }
+                            } else if !(same_mode && same_scale && same_transform) {
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform, enabled: None, primary: None });
                                 display_step(&shell, step, cx);
                             }
                         }
@@ -1422,6 +1571,11 @@ impl Host {
                             display_layout::Outcome::Redraw
                         }
                         (_, Some("select")) => args.get("name").and_then(Value::as_str).map_or(display_layout::Outcome::None, |n| l.select(n)),
+                        (_, Some("identify")) => {
+                            drop(s);
+                            cx.defer(move |cx| identify::show(&shell, cx));
+                            return;
+                        }
                         (_, Some("nudge")) => {
                             let d = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
                             let edge = args.get("edge").and_then(Value::as_bool).unwrap_or(false);
@@ -1493,6 +1647,7 @@ impl Host {
                 if let Some(app) = args.get("app").and_then(Value::as_str).map(String::from) {
                     let pin = name == "ede_pin";
                     cx.defer(move |cx| {
+                        let app = panel_id(&shell.borrow(), &app);
                         dispatch(&shell, if pin { ShellEvent::TaskbarPin { app } } else { ShellEvent::TaskbarUnpin { app } }, cx);
                         pins_persist(&shell);
                     });
@@ -1563,6 +1718,15 @@ impl Host {
                     });
                 }
             }
+            // #AOS-15: Applets: which icons the panel shows, and their order.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("applets") => {
+                let args = args.clone();
+                cx.defer(move |cx| applets_set(&shell, &args, cx));
+            }
+            // #AOS-15: Color: a profile from a file.
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some("color") && args.get("key").and_then(Value::as_str) == Some("add") => {
+                cx.defer(move |cx| color_profile_add(&shell, cx));
+            }
             // #AOS-26: Desktop › Icons, kept in the shell's own file.
             "ede_settings" if args.get("page").and_then(Value::as_str) == Some("desktop") => {
                 if let (Some(key), Some(on)) = (args.get("key").and_then(Value::as_str).map(String::from), args.get("value").and_then(Value::as_bool)) {
@@ -1594,12 +1758,22 @@ impl Host {
                     });
                 }
             }
+            "ede_settings" if args.get("page").and_then(Value::as_str) == Some(extensions_page::MODULE) => {
+                let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                let (key, id) = (text("key"), text("value"));
+                cx.defer(move |cx| extensions_press(&shell, &key, &id, cx));
+            }
             "ede_settings" => {
                 let before = settings::config_text();
                 let accent = args.get("page").and_then(Value::as_str) == Some("themes");
+                // #AOS-15: GTK and Qt apps follow (the theme bridge writes them).
+                let apps = args.get("page").and_then(Value::as_str) == Some("accessibility") && matches!(args.get("key").and_then(Value::as_str), Some("high_contrast" | "large_text"));
                 match settings_pages::handle(args) {
                 Ok(settings_pages::Handled::Applied { reload }) => {
                     let refused = if reload { config_written(&self.shell, before).err() } else { None };
+                    if apps && refused.is_none() {
+                        system::launch("arcos-theme sync");
+                    }
                     cx.defer(move |cx| {
                         if let Some(e) = &refused {
                             failed_action(&shell, "save", "the setting", e, cx);
@@ -2038,6 +2212,13 @@ fn settings_feed(shell: &SharedShell) {
             settings_pages::set_pointers(with_ede(shell, |ede| ede.pointer_devices()).unwrap_or_default());
             shell.borrow_mut().feed.set("/pages", settings_pages::pages_json());
         }
+        let color = shell.borrow().settings_nav.state.module == "color";
+        if color {
+            let screens = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
+            color_screens(shell, &screens);
+        } else {
+            settings_pages::set_color_screens(&[]);
+        }
         shell.borrow_mut().settings_nav.set_local_ai(genui_local::local::offered(&api::default_data_dir()));
     }
     let feed = shell.borrow().settings_nav.feed();
@@ -2139,6 +2320,9 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
             designer::open(shell, false, cx);
         }
         shell.borrow().surfaces.reveal_top(system_settings::DOCUMENT, "body_scroll", cx);
+        if shell.borrow().settings_nav.state.module == extensions_page::MODULE {
+            extensions_open(shell, cx);
+        }
     }
     // #EDE-301: the jump list scrolls the grid to the picked category's
     // title (All: back to the top), Plasma's persistent orientation.
@@ -2154,8 +2338,9 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     }
 }
 
-/// #EXP-2782: what the Engine runs: the open Local desktop's packages, else
-/// the login's: the published apps of EVERY team (no team is current).
+/// #EXP-2782: what runs beside the computer's own apps ([`system_follow`]):
+/// nothing on an open Local desktop, else the login's published apps of
+/// EVERY team (no team is current).
 fn engine_target(shell: &SharedShell) -> Option<String> {
     let s = shell.borrow();
     if let Some(open) = &s.model.local.open {
@@ -2169,17 +2354,18 @@ fn engine_target(shell: &SharedShell) -> Option<String> {
 fn engine_follow(shell: &SharedShell, cx: &mut App) {
     let target = engine_target(shell);
     let running = shell.borrow().engine.is_some();
-    if target != shell.borrow().engine_on || (target.is_some() && !running) {
+    let login = target.as_deref().is_some_and(|t| t.starts_with("login:"));
+    if target != shell.borrow().engine_on || (login && !running) {
         engine_boot(shell, cx);
-    } else if target.is_some_and(|t| t.starts_with("login:")) {
+    } else if login {
         engine_login_follow(shell, cx);
     }
 }
 
-/// #VAPP-273: the apps on the Engine ([`engine_target`]): a Local desktop
-/// runs the installed packages over the local records; the login runs its
+/// #VAPP-273: the apps on the Engine ([`engine_target`]): the login runs its
 /// teams' published apps over the synced records as the member
-/// (`engine::synced`). Any earlier set goes first.
+/// (`engine::synced`). Any earlier set goes first; the installed apps run on
+/// through every switch ([`system_follow`]).
 fn engine_boot(shell: &SharedShell, cx: &mut App) {
     engine_set(shell, cx);
     widgets::follow(shell, cx);
@@ -2205,24 +2391,20 @@ fn engine_set(shell: &SharedShell, cx: &mut App) {
     if target.is_none() {
         return;
     }
-    let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.served() && !a.lasts()).cloned().collect();
-    if apps.is_empty() {
+    computer_seats(shell);
+}
+
+/// A Local desktop's own agent has the seats of the computer's apps; signed
+/// in there is no agent for them (the seats there are the team apps').
+fn computer_seats(shell: &SharedShell) {
+    if !on_local(shell) {
         return;
     }
-    // #EDE-65 J5b: the Local desktop's own records, files and vaults.
-    let Some(desktop) = local_desktop(shell) else { return };
-    let current = shell.borrow().workspaces.desktops.current().map(str::to_string);
-    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir())) {
-        Ok(stores) => stores,
-        Err(e) => {
-            tracing::warn!("apps: {e}");
-            return;
-        }
+    let (seats, eng) = {
+        let s = shell.borrow();
+        (s.engine_seats.clone(), s.system_engine.clone())
     };
-    let eng = engine_empty(shell, cx);
-    engine::add(&eng, apps, &stores, cx);
-    engine_seat(shell, &eng);
-    shell.borrow_mut().engine = Some(eng);
+    *seats.write().unwrap_or_else(|p| p.into_inner()) = eng.map(|e| engine::app_seats(&e.borrow())).unwrap_or_default();
 }
 
 /// An engine whose apps have the shell's part ([`engine::Desk`]).
@@ -2239,21 +2421,25 @@ fn demo_widgets() -> bool {
     demo() && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1" || v == "new")
 }
 
-/// #AOS-3: the installed apps that run whatever desktop is open
-/// ([`engine::EngineApp::lasts`]), on an engine of their own; one that is
-/// gone from its folder stops.
+/// #AOS-3, #AOS-5: the installed apps run signed in or not, whatever desktop
+/// is open ([`engine::EngineApp::lasts`]), on an engine of their own over the
+/// computer's one store; one that is gone from its folder stops. An app new
+/// to that store brings its records from where they were before.
 fn system_follow(shell: &SharedShell, cx: &mut App) {
     let apps: Vec<_> = shell.borrow().engine_apps.iter().filter(|a| a.lasts()).cloned().collect();
     let running = shell.borrow().system_engine.clone();
     if apps.is_empty() && running.is_none() {
         return;
     }
-    let stores = match engine::Stores::open(engine::data_dir().join("system")) {
+    let stores = match engine::Stores::open(engine::computer_dir()) {
         Ok(stores) => stores,
         Err(e) => return tracing::warn!("the apps of this computer: {e}"),
     };
     let eng = running.unwrap_or_else(|| engine_empty(shell, cx));
     engine::retain(&eng, |running| apps.iter().any(|a| a.key() == running.key()), cx);
+    let new: Vec<_> = apps.iter().filter(|a| !eng.borrow().has(a.key())).cloned().collect();
+    let earlier = engine::earlier_stores(&shell.borrow().workspaces.desktops, &engine::data_dir());
+    engine::take_over(&new, &stores, &earlier);
     engine::add(&eng, apps, &stores, cx);
     let max = engine::window_max(output_size(&shell.borrow()));
     eng.borrow_mut().window_max = max;
@@ -2270,15 +2456,13 @@ fn apps_changed(shell: &SharedShell, cx: &mut App) {
         s.installed.retain(|entry| !before.iter().any(|a| a.id == entry.id));
         s.installed.extend(now.iter().filter(|a| !a.reads_system()).map(engine::launcher_entry));
     }
+    extensions_feed(shell, cx);
     system_follow(shell, cx);
     if !on_local(shell) && shell.borrow().workspaces.session_account().is_some() {
         engine_login_follow(shell, cx);
         return;
     }
-    let desktops_own = |apps: &[engine::EngineApp]| apps.iter().filter(|a| !a.lasts()).map(|a| a.file.clone()).collect::<Vec<_>>();
-    if desktops_own(&before) != desktops_own(&now) {
-        engine_set(shell, cx);
-    }
+    computer_seats(shell);
     team_apps_set(shell, &TeamApps::default(), cx);
     widgets::follow(shell, cx);
 }
@@ -2308,6 +2492,7 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     let apps = engine_login_run(shell, cx);
     widgets::follow(shell, cx);
     team_apps_set(shell, &apps, cx);
+    windows_regroup(shell, cx);
     // A new package the shell doesn't run closed its window: as a press on
     // the app; behind another window, a toast alone.
     for (app, active) in open {
@@ -2322,14 +2507,16 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
 
 /// #EXP-2782: the start menu lists the login's published team apps (one
 /// entry per team; none on a Local desktop) beside the installed ones; an
-/// installed package a team publishes is reached through the team's entry.
+/// installed package a team publishes is reached through the team's entry,
+/// unless the computer has records of its own in it (then both are listed).
 fn team_apps_set(shell: &SharedShell, team: &TeamApps, cx: &mut App) {
     {
         let mut s = shell.borrow_mut();
         s.holder_apps = team.in_holder.iter().map(|t| t.app.clone()).collect();
         let team = [team.running.as_slice(), &team.in_holder].concat();
-        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.is(&a.id))).cloned().collect();
-        all.extend(engine::team_entries(&team));
+        let here = engine::kept_here(&s.engine_apps);
+        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| here.contains(&a.id) || !team.iter().any(|t| t.app.is(&a.id))).cloned().collect();
+        all.extend(engine::team_entries(&team, &here));
         all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         if all.iter().map(|a| (&a.id, &a.name)).eq(s.apps.iter().map(|a| (&a.id, &a.name))) {
             return;
@@ -2384,6 +2571,7 @@ fn engine_login_run(shell: &SharedShell, cx: &mut App) -> TeamApps {
         }
     };
     let eng = eng.unwrap_or_else(|| engine_empty(shell, cx));
+    eng.borrow_mut().here = engine::kept_here(&shell.borrow().engine_apps);
     login.synced.set_apps(&apps);
     login.synced.feed(&store);
     let people = engine::synced::LoginRows { members: rows("team_members"), teams: rows("teams"), names: Arc::new(engine::synced::user_names(&rows("users"))) };
@@ -2713,6 +2901,7 @@ fn first_run_take(shell: &SharedShell, take: Vec<first_run::Found>, cx: &mut App
         match found {
             first_run::Found::Apps(apps) => {
                 for app in apps {
+                    let app = panel_id(&shell.borrow(), &app);
                     dispatch(shell, ShellEvent::TaskbarPin { app }, cx);
                 }
                 pins_persist(shell);
@@ -3035,6 +3224,16 @@ fn pinned_as(app: &str, standalone: &[String]) -> String {
     if standalone.iter().any(|s| s == id) { apps::COMPONENT_APP_ID.to_string() } else { app.to_string() }
 }
 
+/// A saved pin or favourite by the app's one name. The menu's own Files
+/// entry is the file manager's where that has one ([`builtin_apps`]).
+fn saved_as(installed: &[apps::App], app: &str, standalone: &[String]) -> String {
+    let own = app.trim_end_matches(".desktop");
+    if let Some(files) = desktop_files::file_manager(installed).filter(|_| own == FILES_APP) {
+        return files.to_string();
+    }
+    apps::panel_id(installed, &pinned_as(app, standalone))
+}
+
 /// The Exponential app's ids: one IDE per person, a hand-off target.
 const EXPONENTIAL_APPS: [&str; 2] = ["at.exponential", "at.exponential.staging"];
 
@@ -3086,7 +3285,7 @@ fn launch_app(shell: &SharedShell, app: &str, cx: &mut App) {
     // An installed app the Engine does not run now.
     let idle = shell.borrow().engine_apps.iter().find(|a| a.is(wanted)).map(|a| (a.name.clone(), a.outdated()));
     if let Some((name, outdated)) = idle {
-        let why = if outdated { OUTDATED_APP } else if on_local(shell) { "This version of arcOS can't run it." } else { "It opens on a Local desktop only." };
+        let why = if outdated { OUTDATED_APP } else { "This version of arcOS can't run it." };
         failed_action(shell, "open", &name, why, cx);
         return;
     }
@@ -3134,6 +3333,14 @@ fn bring_forward(shell: &SharedShell, apps: &[&str]) -> bool {
 /// the Steam game an X11 window's process runs.
 fn app_entry<'a>(shell: &'a Shell, app: &str) -> Option<&'a apps::App> {
     apps::for_window(&shell.apps, app).or_else(|| shell.x11_hints.cached(app).and_then(|h| h.steam_game.as_deref()).and_then(|game| apps::for_steam_game(&shell.apps, game)))
+}
+
+/// The app's one name on the panel ([`apps::panel_id`]), a Steam game's too.
+fn panel_id(shell: &Shell, app: &str) -> String {
+    match app_entry(shell, app) {
+        Some(entry) if apps::for_window(&shell.apps, app).is_none() => entry.id.trim_end_matches(".desktop").to_string(),
+        _ => apps::panel_id(&shell.apps, app),
+    }
 }
 
 /// The entry's icon, else (#EDE-242) the window's own `_NET_WM_ICON`.
@@ -3760,6 +3967,7 @@ fn layer_rank(doc: &Document) -> (u8, String) {
 fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
     let mut doc = doc.clone();
     drawn(&mut doc);
+    applets::now().arrange(&mut doc);
     if doc.name == assistant_chat::DOCUMENT {
         chat_patch(&COMPOSER_PROPS.with(|props| props.borrow().clone()), &mut doc);
     }
@@ -3866,8 +4074,16 @@ fn apply_change(shell: &SharedShell, change: Change, cx: &mut App) {
                     };
                     shell.borrow_mut().surfaces.redraw(&doc, &feed, cx);
                     tracing::info!(document = %name, "redrawn");
+                    if name == grounds::DOCUMENT {
+                        grounds::redraw(shell, cx);
+                    }
                 }
-                (false, SurfaceHeader::Layer { on_demand: false, .. }) => open_layer(shell, &doc, cx),
+                (false, SurfaceHeader::Layer { on_demand: false, .. }) => {
+                    open_layer(shell, &doc, cx);
+                    if name == grounds::DOCUMENT {
+                        grounds::cover(shell, cx);
+                    }
+                }
                 // An on-demand surface (the switcher, the OSD) waits for its hotkey, a popup for its anchor.
                 (false, SurfaceHeader::Layer { on_demand: true, .. }) | (false, SurfaceHeader::Popup { .. }) | (false, SurfaceHeader::Window { .. }) => {
                     if let Some(line) = loaded_frame(false, &doc) {
@@ -3876,7 +4092,12 @@ fn apply_change(shell: &SharedShell, change: Change, cx: &mut App) {
                 }
             }
         }
-        Change::Removed { name, .. } => close(shell, &name, cx),
+        Change::Removed { name, .. } => {
+            close(shell, &name, cx);
+            if name == grounds::DOCUMENT {
+                grounds::cover(shell, cx);
+            }
+        }
         Change::Rejected { name, issues, .. } => tracing::warn!(document = %name, ?issues, "refused; the last good version stays"),
         // #EDE-235: every surface redraws in the new theme; a refused one
         // leaves the last good theme on screen.
@@ -3982,6 +4203,36 @@ fn dispatch(shell: &SharedShell, event: ShellEvent, cx: &mut App) {
     model_changed(shell, cx);
 }
 
+/// The windows, each under its app's button, whatever it calls itself. A
+/// team app open in the Exponential app is its own app, not Exponential.
+fn windows_named(s: &Shell, list: &[ede_protocol::WindowInfo]) -> Vec<ede_protocol::WindowInfo> {
+    let name = |w: &ede_protocol::WindowInfo| {
+        let app = w.app_id.as_deref()?;
+        let team_app = s.holder_windows.team_app(app, w.title.as_deref().unwrap_or_default());
+        let team_app = team_app.and_then(|id| s.holder_apps.iter().find(|a| a.key() == id));
+        Some(team_app.map_or_else(|| panel_id(s, app), |a| a.key().to_string()))
+    };
+    list.iter().map(|w| ede_protocol::WindowInfo { app_id: name(w), ..w.clone() }).collect()
+}
+
+/// What the Exponential app's windows hold, or which team apps there are,
+/// changed: the windows go under their apps' buttons again.
+fn windows_regroup(shell: &SharedShell, cx: &mut App) {
+    let moved = {
+        let mut s = shell.borrow_mut();
+        let named = windows_named(&s, &s.windows);
+        let events = uicore_data::window_events(&s.model, &s.windows, &named);
+        for e in &events {
+            s.model = reduce(&s.model, e);
+        }
+        !events.is_empty()
+    };
+    previews_refresh(shell);
+    if moved {
+        model_changed(shell, cx);
+    }
+}
+
 /// `/windows` and the model from the compositor's list.
 fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, workspaces: Vec<ede_protocol::WorkspaceInfo>, cx: &mut App) {
     let next = {
@@ -3989,7 +4240,9 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
         for e in uicore_data::workspace_events(&s.model, &workspaces) {
             s.model = reduce(&s.model, &e);
         }
-        for e in uicore_data::window_events(&s.model, &s.windows, &list) {
+        learn_x11_apps(&mut s, &list);
+        let named = windows_named(&s, &list);
+        for e in uicore_data::window_events(&s.model, &s.windows, &named) {
             s.model = reduce(&s.model, &e);
         }
         let active = s.model.workspaces.active;
@@ -3999,7 +4252,6 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
             s.launches.mapped(app);
         }
         let next = s.focus_next.opened(list.iter().map(|w| (w.id.as_str(), w.app_id.as_deref())), Instant::now());
-        learn_x11_apps(&mut s, &list);
         s.windows = list;
         next
     };
@@ -4695,8 +4947,9 @@ fn route_open(shell: &SharedShell, link: &str, route: link_router::Route, cx: &m
 
 /// Is the holder's page `key` an app that [`launch_or_own`] doesn't open there?
 fn app_is_the_shells(shell: &SharedShell, key: &str) -> bool {
+    let running = widgets::engines(shell);
     let s = shell.borrow();
-    key.strip_prefix("app:").is_some_and(|app| s.engine.as_ref().is_some_and(|e| e.borrow().has(app)) || s.holder_apps.iter().any(|a| a.is(app) && a.outdated()))
+    key.strip_prefix("app:").is_some_and(|app| running.iter().any(|e| e.borrow().has(app)) || s.holder_apps.iter().any(|a| a.is(app) && a.outdated()))
 }
 
 /// #EDE-363: the page window `key` (`issue:<identifier>`, `board:<id>`) on
@@ -4716,6 +4969,7 @@ fn page_show(shell: &SharedShell, key: &str, cx: &mut App) {
         let page = s.page_docs.borrow_mut().entry(key.to_string()).or_default().clone();
         (page, s.holder_doc_tx.clone())
     };
+    say_no_chooser(shell, &page);
     page.borrow_mut().follow(Some(key.to_string()), &tx);
     {
         let mut s = shell.borrow_mut();
@@ -4826,6 +5080,16 @@ fn hand_off(shell: &SharedShell, url: &str, cx: &mut App) {
 fn holder_down(shell: &SharedShell, link: &str, cx: &mut App) {
     tracing::warn!(link, "no Exponential holder to hand off to");
     failed_action(shell, "open", "it in Exponential", "Exponential is not running.", cx);
+}
+
+/// A file chooser `page` asks for that does not open is the failed action's toast.
+fn say_no_chooser(shell: &SharedShell, page: &holder_docs::Shared) {
+    let shell = Rc::downgrade(shell);
+    page.borrow_mut().no_chooser = Some(Rc::new(move |why, cx| {
+        if let Some(shell) = shell.upgrade() {
+            failed_action(&shell, "open", "the file chooser", why, cx);
+        }
+    }));
 }
 
 /// A page of the holder's in its own window; none opening is the failed
@@ -6310,22 +6574,59 @@ fn needs_you_open(shell: &SharedShell, key: &str, cx: &mut App) {
 /// The outputs as the Displays page binds them (#EDE-14).
 /// #EDE-250: what `name` runs at now, as the Display page shows it.
 fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetting {
-    let outputs = s.feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
+    if screens_of(s, "/outputsOff").iter().any(|o| o["name"].as_str() == Some(name)) {
+        return display_confirm::OutputSetting { enabled: Some(false), ..Default::default() };
+    }
+    let outputs = screens_of(s, "/outputs");
     let o = outputs.iter().find(|o| o["name"].as_str() == Some(name));
     display_confirm::OutputSetting {
         mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
         scale: o.and_then(|o| o["scale"].as_f64()),
         position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
         transform: o.and_then(|o| o["transform"].as_str()).map(String::from),
+        enabled: o.map(|_| true),
+        primary: None,
     }
 }
 
-/// Apply each output's setting (a change, or a revert) over ede-protocol.
-fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) {
-    for (name, setting) in settings {
-        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: None };
-        with_ede(shell, |ede| ede.set_output_with(name, &set));
+fn screens_of(s: &Shell, feed: &str) -> Vec<Value> {
+    s.feed.get(feed).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// #AOS-22: `name` switched on or off, as one change with one question. The
+/// other screens are held where they stand, so they stay there, and Revert
+/// and a later switch on find the whole arrangement again.
+fn display_switch(s: &Shell, name: &str, on: bool) -> Vec<(String, display_confirm::OutputSetting, display_confirm::OutputSetting)> {
+    let place = |o: &Value| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32));
+    let mut screens = screens_of(s, "/outputs");
+    screens.extend(screens_of(s, "/outputsOff").into_iter().filter(|o| o["name"].as_str() == Some(name)));
+    screens
+        .iter()
+        .filter_map(|o| {
+            let this = o["name"].as_str()?;
+            let wanted = display_confirm::OutputSetting { position: place(o), enabled: (this == name).then_some(on), ..Default::default() };
+            let primary = (this == name && o["primary"] == true).then_some(true);
+            Some((this.to_string(), display_confirm::OutputSetting { primary, ..current_output_setting(s, this) }, wanted))
+        })
+        .collect()
+}
+
+/// Apply each output's setting (a change, or a revert) over ede-protocol;
+/// `Err` = why the first one that was refused was.
+fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) -> Result<(), String> {
+    let mut done = Ok(());
+    // #AOS-22: what goes on first: the last screen never goes off.
+    let (off, on): (Vec<_>, Vec<_>) = settings.iter().partition(|(_, s)| s.enabled == Some(false));
+    for (name, setting) in on.into_iter().chain(off) {
+        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: setting.primary, enabled: setting.enabled };
+        let mut s = shell.borrow_mut();
+        let Some(ede) = s.ede.as_mut() else { return Err("no connection to the compositor".into()) };
+        if let Err(e) = ede.set_output_with(name, &set) {
+            tracing::warn!("{name}: {e}");
+            done = done.and(Err(e.to_string()));
+        }
     }
+    done
 }
 
 /// A Display change the page asked for: write an unrelated pending one,
@@ -6335,7 +6636,24 @@ fn display_step(shell: &SharedShell, step: display_confirm::Step, cx: &mut App) 
     for (other, setting) in &persist {
         persist_display(shell, other, setting, cx);
     }
-    apply_display(shell, &apply);
+    // Refused: nothing to keep, back to what it was.
+    if let Err(e) = apply_display(shell, &apply) {
+        let back = shell.borrow_mut().display_confirm.revert();
+        let _ = apply_display(shell, &back);
+        let shell = shell.clone();
+        cx.defer(move |cx| {
+            {
+                let mut s = shell.borrow_mut();
+                let confirm = s.display_confirm.json();
+                s.feed.set("/display/confirm", confirm);
+                s.display_refused += 1;
+            }
+            outputs_refresh_relayout(&shell, cx);
+            failed_action(&shell, "change", "the display", &e, cx);
+            refresh(&shell, cx);
+        });
+        return;
+    }
     let generation = shell.borrow().display_confirm.generation();
     display_countdown(shell, generation, cx);
 }
@@ -6358,14 +6676,16 @@ fn sync_display_layout(s: &mut Shell) {
             })
         })
         .collect();
-    s.display_layout.set_outputs(screens);
+    let off = screens_of(s, "/outputsOff").iter().filter_map(|o| o["name"].as_str().map(String::from)).collect();
+    s.display_layout.set_outputs(screens, off);
     let v = s.display_layout.json();
     s.feed.set("/display/layout", v);
 }
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref()) {
+    let written = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref(), setting.enabled);
+    if let Err(e) = written.and_then(|()| if setting.primary == Some(true) { settings::persist_primary(name) } else { Ok(()) }) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
@@ -6395,7 +6715,7 @@ fn display_countdown(shell: &SharedShell, generation: u64, cx: &mut App) {
         let done = ran_out.is_some();
         if let Some(back) = ran_out {
             tracing::info!("display change not kept: back to {back:?}");
-            apply_display(&shell, &back);
+            let _ = apply_display(&shell, &back);
             let _ = cx.update(|cx| outputs_refresh_relayout(&shell, cx));
         }
         let _ = cx.update(|cx| refresh(&shell, cx));
@@ -6417,14 +6737,26 @@ fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
     if output_size(&shell.borrow()) != before {
         relayout(shell, cx);
     }
+    grounds::cover(shell, cx);
 }
 
 fn outputs_refresh(shell: &SharedShell) {
     let outputs = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
+    let off = with_ede(shell, |ede| ede.off_outputs()).unwrap_or_default();
+    color_screens(shell, &outputs);
     let mut s = shell.borrow_mut();
     s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
-    s.feed.set("/outputs", Value::Array(settings::outputs_json(&outputs)));
+    let mut on = settings::outputs_json(&outputs);
+    for o in &mut on {
+        o["refused"] = json!(s.display_refused);
+    }
+    s.feed.set("/outputs", Value::Array(on));
+    let mut off = settings::off_outputs_json(&off);
+    for o in &mut off {
+        o["refused"] = json!(s.display_refused);
+    }
+    s.feed.set("/outputsOff", Value::Array(off));
     sync_display_layout(&mut s);
     // #EDE-247: the tray's icons are drawn at the taskbar's output scale
     // (the taskbar stands on the person's primary output, #EDE-318).
@@ -6579,6 +6911,17 @@ fn file_work(shell: &SharedShell, verb: &'static str, thing: &'static str, cx: &
     .detach();
 }
 
+/// The file manager's Properties window of `paths`, in front: it runs
+/// already and gets no launch token, so its window would open behind.
+fn properties(shell: &SharedShell, paths: Vec<std::path::PathBuf>, cx: &mut App) {
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(desktop_files::FILE_MANAGERS, known, Instant::now());
+    }
+    file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&paths));
+}
+
 /// #AOS-34: a pick of an app's menu in the start menu; the menu closes
 /// where the pick opens a window.
 fn app_menu_pick(shell: &SharedShell, app: &str, value: &str, cx: &mut App) {
@@ -6609,7 +6952,7 @@ fn app_menu_pick(shell: &SharedShell, app: &str, value: &str, cx: &mut App) {
             close(shell, "start-menu", cx);
             dispatch(shell, ShellEvent::StartMenuClose, cx);
             if value == "properties" {
-                file_work(shell, "show", "the properties", cx, move || desktop_files::show_properties(&[entry]));
+                properties(shell, vec![entry], cx);
             } else if let Some(tool) = remove_tool() {
                 person_launch(shell, &format!("{tool} {}", desktop_files::quoted(&entry.to_string_lossy())));
             }
@@ -6653,11 +6996,25 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         refresh(shell, cx);
         return;
     }
-    // #AOS-32: the animations switch counts at once, on what is open too.
+    // #AOS-32, #AOS-15: animations, contrast and text size count at once.
     if kind == ede_protocol::events::CONFIG_RELOADED {
-        let still = !settings::animations();
-        if cx.reduce_motion() != still {
-            shell.borrow_mut().surfaces.set_reduced_motion(still, cx);
+        let look = settings::look();
+        if look::now(cx) != look {
+            look::set(look, cx);
+        }
+        return;
+    }
+    // #AOS-15: the compositor has it already, so nothing is reloaded.
+    if kind == ede_protocol::events::MAGNIFIER {
+        let Ok(now) = serde_json::from_value::<ede_protocol::Magnifier>(data) else { return };
+        if let Err(e) = settings::persist_config(&json!({"zoom": now})) {
+            failed_action(shell, "save", "the setting", &e, cx);
+        }
+        return settings_reread(shell, false, cx);
+    }
+    if kind == ede_protocol::events::INPUT_METHOD_STOPPED {
+        if let Ok(method) = serde_json::from_value::<ede_protocol::input_method::InputMethod>(data) {
+            failed_action(shell, "start", method.name(), "It did not keep running.", cx);
         }
         return;
     }
@@ -6984,6 +7341,7 @@ fn clipboard_text(shell: &SharedShell, text: &str) {
 fn main() {
     // A crash-monitor process (ede-observability) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    choose::run_if_asked();
     ede_dirs::link_at_start();
     // `connect`, `--help` and bad arguments end here, before diagnostics.
     let options = parse_args();
@@ -7077,7 +7435,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || (!demo && event.kind == ede_protocol::events::CONFIG_RELOADED) {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::DESKTOP_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::SCREEN_RUNS || event.kind == ede_protocol::events::SHORTCUT_RECORDING || event.kind == ede_protocol::events::INPUT_METHOD_STOPPED || (!demo && (event.kind == ede_protocol::events::CONFIG_RELOADED || event.kind == ede_protocol::events::MAGNIFIER)) {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -7116,7 +7474,10 @@ fn main() {
     let standalone = scanned.standalone;
     tracing::info!(?standalone, "the person's own app entries left out for the component");
     let mut installed = scanned.apps;
-    installed.extend(builtin_apps(demo));
+    // One "Files": the file manager's own entry, whose windows it names.
+    let has_files = !demo && desktop_files::file_manager(&installed).is_some();
+    apps::tell_apart(&mut installed);
+    installed.extend(builtin_apps(demo).into_iter().filter(|a| !has_files || a.id.trim_end_matches(".desktop") != FILES_APP));
     // #VAPP-273: the apps on the Engine: the factory ones, then the person's
     // (the goldens: with EDE_APPS_DIR, or the shipped widgets for [`demo_widgets`]).
     let engine_apps = match demo && std::env::var_os("EDE_APPS_DIR").is_none() {
@@ -7249,9 +7610,7 @@ fn main() {
         gpui_component::init(cx);
         // A golden never moves: a spinner or a shimmer caught at another
         // phase is another picture.
-        if demo || !settings::animations() {
-            cx.set_reduce_motion(true);
-        }
+        look::start(if demo { look::Look { still: true, ..Default::default() } } else { settings::look() }, cx);
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
         // solid after 10 s without an edit or a move. #EDE-302: each
         // phase [`CARET_BLINK_MS`]; every keystroke or caret move keeps it
@@ -7279,8 +7638,12 @@ fn main() {
         feed.set("/thumbnails", json!({}));
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
+        if !demo {
+            applets::set(applets::Applets::open(&settings::shell_json()));
+        }
         feed.set("/pages", settings_pages::pages_json());
         feed.set("/shortcuts", shortcuts_page::Page::default().feed(&settings::read_table()));
+        feed.set("/extensions", if demo { extensions_page::demo_feed(&std::env::var("EDE_SHELL_EXTENSIONS").unwrap_or_default()) } else { extensions_page::Page::default().feed(&[]) });
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));
@@ -7327,17 +7690,19 @@ fn main() {
             feed.set("/tray", json!([network.to_json(), sound.to_json()]));
             feed.set("/services", settings::demo_services());
             feed.set("/outputs", Value::Array(settings::demo_outputs(None)));
+            feed.set("/outputsOff", json!([]));
         } else {
             feed.set("/tray", json!([]));
             // Before the daemon answers (or without one): each applet says so.
             feed.set("/services", json!({"network": {"available": false, "reason": ""}, "bluetooth": {"available": false, "reason": ""}}));
             feed.set("/outputs", json!([]));
+            feed.set("/outputsOff", json!([]));
         }
         // The model: the pins from the shell's own file (the demo: fixed pins).
         let mut model = ShellState::default();
         let saved = if demo { json!({"pinned": ["firefox", "nemo", "org.gnome.Calculator"]}) } else { settings::shell_json() };
         for app in saved.get("pinned").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            model = reduce(&model, &ShellEvent::TaskbarPin { app: pinned_as(app, &standalone) });
+            model = reduce(&model, &ShellEvent::TaskbarPin { app: saved_as(&installed, app, &standalone) });
         }
         // #EDE-276: Group windows by application (on unless the file says off; on in the demo).
         let grouped = if demo { true } else { saved.get("grouped").and_then(Value::as_bool).unwrap_or(true) };
@@ -7354,7 +7719,7 @@ fn main() {
             }
         }
         let menu_apps: Vec<StartMenuApp> = installed.iter().map(apps::App::start_menu_app).collect();
-        let favourites: Option<Vec<String>> = saved.get("favourites").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(|app| pinned_as(app, &standalone)).collect());
+        let favourites: Option<Vec<String>> = saved.get("favourites").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(|app| saved_as(&installed, app, &standalone)).collect());
         feed.set("/shell", uicore_data::shell_feed(&model, &menu_apps, favourites.as_ref().unwrap_or(&model.taskbar.pinned)));
         let applets = applets_json(feed.get("/services").unwrap_or(&Value::Null));
         feed.set("/applets", applets);
@@ -7432,6 +7797,8 @@ fn main() {
             locked: false,
             first_output: None,
             display_confirm: Default::default(),
+            identify: Default::default(),
+            display_refused: 0,
             display_layout: Default::default(),
             urgent_since: HashMap::new(),
             flash_ticking: false,
@@ -7497,6 +7864,7 @@ fn main() {
             issue_search: 0,
             menu_selection: start_menu::Selection::default(),
             shortcuts: Default::default(),
+            extensions: Default::default(),
             settings_nav: {
                 let mut nav = system_settings::Nav::probe(demo);
                 // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
@@ -7572,7 +7940,12 @@ fn main() {
         *shell_cell.borrow_mut() = Some(shell.clone());
         let opener = Rc::downgrade(&shell);
         holder_doc.borrow_mut().token = Some(Rc::new(move || start_menu_token(&opener.upgrade()?)));
+        for doc in [holder_doc.clone(), shell.borrow().composer_doc.clone(), shell.borrow().wizard_doc.clone()] {
+            say_no_chooser(&shell, &doc);
+        }
         let for_escape = shell.clone();
+        // The desktop's icons are the only files the shell lets out.
+        gpui_linux::drag_files_as_icons();
         shell.borrow_mut().surfaces.set_escape(Rc::new(move |document, cx| designer::escape(&for_escape, document, cx)));
         clipboard_feed(&shell);
         history_refresh(&shell);
@@ -7613,6 +7986,7 @@ fn main() {
                 open_layer(&shell, doc, cx);
             }
         }
+        grounds::cover(&shell, cx);
         for change in initial {
             if let Change::Rejected { name, issues, .. } = change {
                 tracing::warn!(document = %name, ?issues, "refused at start");
@@ -7746,7 +8120,7 @@ fn main() {
                 }
                 if let Some(windows) = holder_windows_rx.try_iter().last() {
                     s.borrow_mut().holder_windows = windows;
-                    previews_refresh(&s);
+                    cx.update(|cx| windows_regroup(&s, cx));
                     dirty = true;
                 }
                 while let Ok((domain, snapshot)) = services_rx.try_recv() {
@@ -8995,6 +9369,14 @@ mod ide_launch {
         let buttons = uicore_model::taskbar_buttons(&model);
         assert_eq!(buttons.iter().map(|b| (b.app.as_str(), b.windows.clone())).collect::<Vec<_>>(), [("firefox", vec![]), ("at.exponential", vec!["w1".to_string()]), ("nemo", vec![])]);
         assert_eq!(pinned_as("firefox.desktop", &standalone), "firefox.desktop", "another app's pin stays");
+        // A saved pin has its app's one name; Files is the file manager's own.
+        let installed = uicore_data::apps::demo();
+        assert_eq!(saved_as(&installed, "firefox.desktop", &standalone), "firefox");
+        assert_eq!(saved_as(&installed, "at.exponential.files.desktop", &standalone), "nemo");
+        assert_eq!(saved_as(&builtin_apps(true), "at.exponential.files", &standalone), "at.exponential.files");
+        let mut nautilus = uicore_data::apps::demo();
+        nautilus.iter_mut().filter(|a| a.id.starts_with("nemo")).for_each(|a| a.id = "org.gnome.Nautilus.desktop".into());
+        assert_eq!(saved_as(&nautilus, "at.exponential.files", &standalone), "org.gnome.Nautilus", "GNOME's is Files too");
         // Not in the favourites either: the start menu lists no entry of it.
         let apps = [uicore_model::StartMenuApp { id: "firefox".into(), name: "Firefox".into(), comment: String::new(), categories: vec![], keywords: String::new() }];
         let mut menu = model.clone();

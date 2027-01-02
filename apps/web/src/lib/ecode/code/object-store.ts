@@ -14,6 +14,7 @@ import { db } from "@/db/connection"
 import { repoPackIndexes } from "@/db/schema"
 import { livePacks, type PackRow } from "@/lib/ecode/git-store"
 import { packReader, type ObjectReader, type PackHandle } from "@/lib/ecode/code/object-reader"
+import { waiting } from "@/lib/ecode/code/read-meter"
 import { buildIndex, ByteLru, parseIndex, serializeIndex, PackError, type ByteSource, type PackIndex } from "@/lib/ecode/code/pack"
 
 /** The largest pack the server indexes (a repack makes one pack of the
@@ -56,6 +57,10 @@ function chunk(key: string, size: number, n: number): Promise<Uint8Array> {
   const id = `${key}:${n}`
   const hit = chunks.get(id)
   if (hit) return Promise.resolve(hit)
+  return waiting(`storage`, () => loadChunk(id, key, size, n))
+}
+
+function loadChunk(id: string, key: string, size: number, n: number): Promise<Uint8Array> {
   let load = chunkLoads.get(id)
   if (!load) {
     load = rangeRead(key, size, n * PACK_CHUNK_BYTES, PACK_CHUNK_BYTES)
@@ -77,7 +82,7 @@ export function bucketSource(key: string, size: number): ByteSource {
       const end = Math.min(size, offset + length)
       if (end <= offset) return new Uint8Array(0)
       // A big object's span goes straight to the bucket.
-      if (end - offset > 4 * PACK_CHUNK_BYTES) return rangeRead(key, size, offset, end - offset)
+      if (end - offset > 4 * PACK_CHUNK_BYTES) return waiting(`storage`, () => rangeRead(key, size, offset, end - offset))
       const first = Math.floor(offset / PACK_CHUNK_BYTES)
       const last = Math.floor((end - 1) / PACK_CHUNK_BYTES)
       const parts = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => chunk(key, size, first + i)))
@@ -124,16 +129,18 @@ export async function ensurePackIndex(repositoryId: string, pack: PackRow): Prom
   const cached = parsed.get(pack.id)
   if (cached) return cached.index
   const inflight = building.get(pack.id)
-  if (inflight) return inflight
+  if (inflight) return waiting(`joined`, () => inflight)
   const job = (async () => {
-    const [row] = await db.select({ data: repoPackIndexes.data }).from(repoPackIndexes).where(eq(repoPackIndexes.packId, pack.id)).limit(1)
+    const [row] = await waiting(`index`, async () => db.select({ data: repoPackIndexes.data }).from(repoPackIndexes).where(eq(repoPackIndexes.packId, pack.id)).limit(1))
     if (row) return remember(pack.id, parseIndex(row.data))
     if (pack.bytes > PACK_INDEX_MAX_BYTES) throw new PackTooLarge(`pack too large to browse (${pack.bytes} bytes)`)
-    const index = await indexFromBucket(pack.key)
-    await db
-      .insert(repoPackIndexes)
-      .values({ packId: pack.id, repositoryId, objects: index.count, data: serializeIndex(index) })
-      .onConflictDoNothing()
+    const index = await waiting(`build`, () => indexFromBucket(pack.key))
+    await waiting(`index`, async () =>
+      db
+        .insert(repoPackIndexes)
+        .values({ packId: pack.id, repositoryId, objects: index.count, data: serializeIndex(index) })
+        .onConflictDoNothing()
+    )
     return remember(pack.id, index)
   })()
   building.set(pack.id, job)
@@ -167,7 +174,7 @@ async function indexFromBucket(key: string): Promise<PackIndex> {
 
 /** The objects of one `ecode` repo: its live packs, each indexed. */
 export async function repoObjects(repositoryId: string): Promise<ObjectReader> {
-  const packs = await livePacks(repositoryId)
+  const packs = await waiting(`packs`, () => livePacks(repositoryId))
   const handles: PackHandle[] = packs.map((pack) => ({
     id: pack.id,
     source: bucketSource(pack.key, pack.bytes),

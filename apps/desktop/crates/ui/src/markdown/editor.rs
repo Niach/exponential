@@ -443,6 +443,8 @@ impl Drop for SharedImage {
 pub struct ImageCache {
     transport: Option<Arc<dyn AttachmentTransport>>,
     slots: HashMap<String, ImageSlot>,
+    /// Further names of a staged GIF that is still checked ([`Self::alias`]).
+    aliases: HashMap<String, Vec<String>>,
 }
 
 impl ImageCache {
@@ -450,6 +452,7 @@ impl ImageCache {
         Self {
             transport,
             slots: HashMap::new(),
+            aliases: HashMap::new(),
         }
     }
 
@@ -474,16 +477,47 @@ impl ImageCache {
         }
     }
 
-    /// Register locally-staged bytes (a `draft://` image) for rendering.
+    /// Register the sample pictures of a specimen for rendering. Anything a
+    /// person adds goes through [`Self::insert_staged`].
     pub fn insert_bytes(&mut self, url: String, content_type: &str, bytes: Vec<u8>) {
-        let format = sniff_format(content_type, &bytes);
-        let image = CachedImage::unshared(Arc::new(gpui::Image::from_bytes(format, bytes)));
-        self.slots.insert(url, ImageSlot::Ready(image));
+        self.slots.insert(url, staged_slot(encoded_image(content_type, bytes)));
+    }
+
+    /// Register locally-staged bytes (a `draft://` image) for rendering. A
+    /// GIF is decoded to check it, on the background executor: `Loading`
+    /// until then.
+    pub(crate) fn insert_staged(&mut self, url: String, content_type: &str, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        if sniff_format(content_type, &bytes) != gpui::ImageFormat::Gif {
+            return self.insert_bytes(url, content_type, bytes);
+        }
+        self.slots.insert(url.clone(), ImageSlot::Loading);
+        let content_type = content_type.to_string();
+        let check = cx.background_executor().spawn(async move { encoded_image(&content_type, bytes) });
+        cx.spawn(async move |this, cx| {
+            let slot = staged_slot(check.await);
+            this.update(cx, |cache, cx| {
+                for alias in cache.aliases.remove(&url).unwrap_or_default() {
+                    cache.slots.insert(alias, slot.clone());
+                }
+                cache.slots.insert(url, slot);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Whether `url` has a slot, in whatever state.
+    pub(crate) fn has(&self, url: &str) -> bool {
+        self.slots.contains_key(url)
     }
 
     /// Re-key staged bytes once the upload resolved `draft://x` → real URL.
     pub fn alias(&mut self, from: &str, to: String) {
         if let Some(slot) = self.slots.get(from).cloned() {
+            if matches!(slot, ImageSlot::Loading) {
+                self.aliases.entry(from.to_string()).or_default().push(to.clone());
+            }
             self.slots.insert(to, slot);
         }
     }
@@ -553,10 +587,13 @@ impl ImageCache {
                                 }
                             }
                         }
-                        Ok(bytes) => {
-                            let format = sniff_format("", &bytes);
-                            Fetched::Encoded(Arc::new(gpui::Image::from_bytes(format, bytes)))
-                        }
+                        Ok(bytes) => match encoded_image("", bytes) {
+                            Some(image) => Fetched::Encoded(image),
+                            None => {
+                                log::warn!("picture too large for {log_url}");
+                                Fetched::Slot(ImageSlot::Unrenderable)
+                            }
+                        },
                         Err(error) => {
                             log::warn!("attachment fetch failed for {log_url}: {error}");
                             Fetched::Slot(ImageSlot::Failed(std::time::Instant::now()))
@@ -581,6 +618,10 @@ impl ImageCache {
     }
 }
 
+fn staged_slot(image: Option<Arc<gpui::Image>>) -> ImageSlot {
+    image.map_or(ImageSlot::Unrenderable, |image| ImageSlot::Ready(CachedImage::unshared(image)))
+}
+
 /// What the background fetch hands the foreground.
 enum Fetched {
     Slot(ImageSlot),
@@ -603,6 +644,18 @@ pub(crate) fn sniff_format(content_type: &str, bytes: &[u8]) -> gpui::ImageForma
     } else {
         gpui::ImageFormat::from_mime_type(content_type).unwrap_or(gpui::ImageFormat::Png)
     }
+}
+
+/// The most gpui decodes of one picture (#ARC-134): room for a photo of 50
+/// megapixels.
+const MAX_PIXELS: u64 = 100_000_000;
+
+/// The picture as gpui gets it; `None` = too large to show, or unreadable
+/// ([`eui_gpui::picture::for_gpui`]). Decodes a GIF: not on the main thread.
+pub(crate) fn encoded_image(content_type: &str, bytes: Vec<u8>) -> Option<Arc<gpui::Image>> {
+    let format = sniff_format(content_type, &bytes);
+    let bytes = eui_gpui::picture::for_gpui(format, bytes, MAX_PIXELS)?;
+    Some(Arc::new(gpui::Image::from_bytes(format, bytes)))
 }
 
 /// Editor-side hooks for one image slot (EXP-256): identify the block for
@@ -1873,8 +1926,8 @@ impl MarkdownEditor {
         }
         self.error = None;
         let draft_url = new_draft_url();
-        self.images.update(cx, |cache, _| {
-            cache.insert_bytes(draft_url.clone(), &content_type, bytes.clone())
+        self.images.update(cx, |cache, cx| {
+            cache.insert_staged(draft_url.clone(), &content_type, bytes.clone(), cx)
         });
         let staged = StagedImage {
             draft_url: draft_url.clone(),

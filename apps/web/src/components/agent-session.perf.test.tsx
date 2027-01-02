@@ -77,6 +77,7 @@ let messagePage: { rows: unknown[]; more: boolean } | undefined
 vi.mock(`@/components/session-waits`, () => ({ useWaits: () => ({ view: null, renderSheet: () => null }) }))
 
 const NO_ORIGINS: unknown[] = []
+const NO_ROW = { row: null, isReady: true }
 vi.mock(`@/hooks/use-session-tree`, () => ({
   useSessionMessages: () => messages,
   useSessionMessagePage: () => {
@@ -84,6 +85,7 @@ vi.mock(`@/hooks/use-session-tree`, () => ({
     return messagePage
   },
   useSessionCard: () => null,
+  useSessionRow: () => NO_ROW,
   loadEarlierMessages: () => {},
   // #EXP-2741: no ask mirrors here; stable like the real hook's empty answer.
   useMirrorOrigins: () => NO_ORIGINS,

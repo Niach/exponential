@@ -20,9 +20,9 @@ import UIKit
 struct ShareComposeView: View {
     let scope: ShareScope
     let payload: SharedPayload
-    /// Creates the issue on the picked board (the extension's
+    /// Files the issue on the picked board (the extension's
     /// `ShareSubmitter`, retained by the host across retries).
-    let onSubmit: (_ board: MirroredBoard, _ title: String, _ description: String) async throws -> Void
+    let onSubmit: @MainActor (_ board: MirroredBoard, _ title: String, _ description: String, _ attachments: [ShareAttachment]) async throws -> IssueFiling.Outcome
     let onComplete: () -> Void
     /// Capture only: the sheet starts open (the `share-issue-picker` specimen).
     var openPicker = false
@@ -32,6 +32,9 @@ struct ShareComposeView: View {
     /// The picked composite board (`MirroredBoard.id`: account + board).
     @State private var value: ScopePicker.Value
     @State private var pickerOpen = false
+    /// The share's images and files, each one removable (#EXP-3045).
+    @State private var attachments: [ShareAttachment]
+    @State private var uploadToast = UploadToast()
     @State private var submitting = false
     @State private var error: String?
     /// What shows while the cues change, and whether the viewer picked.
@@ -44,7 +47,7 @@ struct ShareComposeView: View {
     init(
         scope: ShareScope,
         payload: SharedPayload,
-        onSubmit: @escaping (_ board: MirroredBoard, _ title: String, _ description: String) async throws -> Void,
+        onSubmit: @escaping @MainActor (_ board: MirroredBoard, _ title: String, _ description: String, _ attachments: [ShareAttachment]) async throws -> IssueFiling.Outcome,
         onComplete: @escaping () -> Void,
         openPicker: Bool = false
     ) {
@@ -66,6 +69,7 @@ struct ShareComposeView: View {
         _live = State(initialValue: ScopePicker.LiveScope(scope: resolved))
         _value = State(initialValue: ScopePicker.Value(teamId: resolved.teamId, boardId: resolved.boardId))
         _title = State(initialValue: payload.title)
+        _attachments = State(initialValue: payload.attachments)
         _descriptionText = State(initialValue: payload.descriptionText)
     }
 
@@ -157,22 +161,14 @@ struct ShareComposeView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             }
-            if !payload.images.isEmpty {
+            if !attachments.isEmpty {
                 Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(payload.images.enumerated()), id: \.offset) { _, image in
-                                if let uiImage = UIImage(data: image.data) {
-                                    Image(uiImage: uiImage)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 64, height: 64)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                }
-                            }
-                        }
-                        .padding(.vertical, 4)
+                    ShareAttachmentStrip(attachments: attachments) { id in
+                        attachments.removeAll { $0.id == id }
                     }
+                    .disabled(submitting)
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(ShareTargets.TestIds.preview)
                 }
                 .listRowBackground(GlassTokens.opaqueCardFill)
@@ -287,15 +283,21 @@ struct ShareComposeView: View {
     }
 
     private func post() {
-        guard let board else { return }
+        guard let board, canPost else { return }
         submitting = true
         error = nil
+        uploadToast.dismiss()
         let title = title
         let description = descriptionText
         Task {
             do {
-                try await onSubmit(board, title, description)
-                onComplete()
+                switch try await onSubmit(board, title, description, attachments) {
+                case .filed:
+                    onComplete()
+                case let .uploadsFailed(failures):
+                    submitting = false
+                    uploadToast.show(failures) { post() }
+                }
             } catch {
                 self.error = error.trpcUserMessage
                 submitting = false

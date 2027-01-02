@@ -36,7 +36,7 @@ use eui_gpui::view::{SurfaceView, SurfaceViewOptions};
 #[cfg(target_os = "linux")]
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer as ShellLayer, LayerShellOptions};
 use gpui::{
-    div, point, popup::{PopupAnchor, PopupConstraintAdjustment, PopupGravity, PopupOptions}, prelude::*, px, size, AnyWindowHandle, App, Bounds, Entity, Pixels, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind, WindowOptions,
+    div, point, popup::{PopupAnchor, PopupConstraintAdjustment, PopupGravity, PopupOptions}, prelude::*, px, size, AnyWindowHandle, App, Bounds, DisplayId, Entity, Pixels, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowKind, WindowOptions,
 };
 use serde_json::Value;
 use uicore_data::Feed;
@@ -65,12 +65,13 @@ pub struct SurfaceRoot {
     pub fill: bool,
     /// #EDE-305: a dialog window: Escape closes it as its frame's × does
     /// (its name joins the closed list [`Surfaces::reap_closed`] reads).
-    /// The host's own Escape comes first ([`Surfaces::set_escape`]).
-    pub escape: Option<(String, Rc<RefCell<Vec<String>>>, Option<Escape>)>,
+    /// The host's own Escape comes first ([`Surfaces::set_escape`]); any
+    /// other window has that alone (no closed list).
+    pub escape: Option<(String, Option<Rc<RefCell<Vec<String>>>>, Option<Escape>)>,
 }
 
-/// A dialog's Escape as the host takes it (`true` = taken, it stays open).
-/// The dialog's window is busy meanwhile: what changes it is deferred.
+/// A window's Escape as the host takes it (`true` = taken, a dialog stays
+/// open). The window is busy meanwhile: what changes it is deferred.
 pub type Escape = Rc<dyn Fn(&str, &mut App) -> bool>;
 
 /// The input region a window was last given.
@@ -161,6 +162,7 @@ impl Render for SurfaceRoot {
                             if host.as_ref().is_some_and(|host| host(&name, cx)) {
                                 return cx.stop_propagation();
                             }
+                            let Some(closed) = &closed else { return };
                             closed.borrow_mut().push(name.clone());
                             window.remove_window();
                             cx.stop_propagation();
@@ -663,8 +665,8 @@ impl Surfaces {
         self.dialogs = names.iter().map(|n| n.to_string()).collect();
     }
 
-    /// #AOS-3: asked at a dialog's Escape before it closes (a step back
-    /// inside it).
+    /// #AOS-3: asked at a window's Escape (a step back inside it), before
+    /// it closes a dialog.
     pub fn set_escape(&mut self, escape: Escape) {
         self.escape = Some(escape);
     }
@@ -688,6 +690,12 @@ impl Surfaces {
 
     pub fn is_open(&self, name: &str) -> bool {
         self.open.contains_key(name) && !self.closed.borrow().iter().any(|n| n == name)
+    }
+
+    /// Is an open document's window still there (the compositor closes the
+    /// ones of an output that went)?
+    pub fn is_alive(&self, name: &str, cx: &mut App) -> bool {
+        self.open.get(name).is_some_and(|region| region.handle.update(cx, |_, _, _| ()).is_ok())
     }
 
     /// #EDE-273: forgets the window documents closed from their frame (the
@@ -723,20 +731,6 @@ impl Surfaces {
     /// #EDE-235: the theme every surface paints in from now on: the open
     /// ones redraw in it (their hosted popups share their view), the next
     /// ones open in it.
-    /// Colours and overlays change at once (`on`) or softly, on what is open
-    /// and what opens later.
-    pub fn set_reduced_motion(&mut self, on: bool, cx: &mut App) {
-        cx.set_reduce_motion(on);
-        for region in self.open.values() {
-            let _ = region.handle.update(cx, |_, window, cx| {
-                region.view.update(cx, |v, cx| {
-                    let settings = SurfaceSettings { reduced_motion: on, ..v.surface().settings().clone() };
-                    v.set_settings(settings, window, cx);
-                })
-            });
-        }
-    }
-
     pub fn set_theme(&mut self, theme: std::sync::Arc<ResolvedTheme>, cx: &mut App) {
         self.theme = theme.clone();
         for region in self.open.values() {
@@ -773,7 +767,7 @@ impl Surfaces {
 
     /// Opens `doc` in a window of `kind`; the view records bounds so popups
     /// can anchor at a component.
-    fn open_window(&mut self, doc: &Document, placed: Placed, feed: &Feed, cx: &mut App) -> Option<Region> {
+    fn open_window(&mut self, doc: &Document, placed: Placed, display: Option<DisplayId>, feed: &Feed, cx: &mut App) -> Option<Region> {
         let theme = self.theme.clone();
         let plugin = (self.plugin_for)(&doc.name);
         let hosted_popups = self.host.hosts_popups();
@@ -814,6 +808,7 @@ impl Surfaces {
                 window_bounds: Some(WindowBounds::Windowed(placed.bounds)),
                 titlebar: None,
                 app_id: Some(placed.namespace.unwrap_or_else(|| self.app_id.clone())),
+                display_id: display,
                 focus: false,
                 is_resizable: false,
                 window_background: WindowBackgroundAppearance::Transparent,
@@ -822,7 +817,7 @@ impl Surfaces {
         };
         let fill = is_window && !dialog;
         let closed = is_window.then(|| self.closed.clone());
-        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone(), self.escape.clone()));
+        let escape = (dialog || is_window && self.escape.is_some()).then(|| (doc.name.clone(), dialog.then(|| self.closed.clone()), self.escape.clone()));
         let opened = cx.open_window(
             options,
             move |window, cx| {
@@ -878,12 +873,21 @@ impl Surfaces {
 
     /// A layer document on screen (not twice).
     pub fn open_layer(&mut self, doc: &Document, feed: &Feed, cx: &mut App) -> bool {
+        self.open_layer_at(doc, None, feed, cx)
+    }
+
+    /// [`Self::open_layer`] on `display`, wherever the primary output is.
+    pub fn open_layer_on(&mut self, doc: &Document, display: DisplayId, feed: &Feed, cx: &mut App) -> bool {
+        self.open_layer_at(doc, Some(display), feed, cx)
+    }
+
+    fn open_layer_at(&mut self, doc: &Document, display: Option<DisplayId>, feed: &Feed, cx: &mut App) -> bool {
         self.reap_closed();
         if self.open.contains_key(&doc.name) || !matches!(doc.surface, SurfaceHeader::Layer { .. } | SurfaceHeader::Window { .. }) {
             return false;
         }
         let placed = self.host.layer(&doc.name, &doc.surface);
-        match self.open_window(doc, placed, feed, cx) {
+        match self.open_window(doc, placed, display, feed, cx) {
             Some(region) => {
                 tracing::info!(document = %doc.name, "surface opened");
                 self.open.insert(doc.name.clone(), region);
@@ -911,7 +915,7 @@ impl Surfaces {
             return false;
         };
         let placed = self.host.popup(&doc.name, &parent, anchor_rect, popup.placement, (popup.size.width, popup.size.height), cx);
-        match self.open_window(doc, placed, feed, cx) {
+        match self.open_window(doc, placed, None, feed, cx) {
             Some(region) => {
                 tracing::info!(document = %doc.name, "popup opened");
                 self.open.insert(doc.name.clone(), region);

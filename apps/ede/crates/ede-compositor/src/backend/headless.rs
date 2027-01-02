@@ -31,8 +31,6 @@ use crate::{
 pub struct Headless {
     pub renderer: PixmanRenderer,
     pub outputs: Vec<Output>,
-    /// The `wl_output` global of each output, in the same order.
-    pub globals: Vec<smithay::reexports::wayland_server::backend::GlobalId>,
 }
 
 /// One rendered output: `pixels` are `0xAARRGGBB`, row-major.
@@ -74,7 +72,7 @@ impl Headless {
             PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Exponential".into(), model: "Desktop (headless)".into(), serial_number: "Unknown".into() },
         );
         let mode = Mode { size: size.into(), refresh: 60_000 };
-        let global = state.person_output_global(&output);
+        state.announce_output(&output);
         output.change_current_state(Some(mode), Some(Transform::Normal), None, None);
         output.set_preferred(mode);
         // Like a VM's virtual GPU, a few more sizes to switch to (#EDE-65:
@@ -86,16 +84,21 @@ impl Headless {
         }
         state.add_output(&output);
         self.outputs.push(output.clone());
-        self.globals.push(global);
+        let _ = state.settle_outputs_off();
         output
     }
 
     /// Unplugs output `index`.
     pub fn remove_output(&mut self, state: &mut Ede, index: usize) {
         let output = self.outputs.remove(index);
-        state.remove_output(&output);
+        if is_on(state, &output) {
+            state.remove_output(&output);
+        } else {
+            state.forget_off_output(&output);
+        }
         // Clients see it go, as they do when a monitor is unplugged.
-        state.display_handle.remove_global::<Ede>(self.globals.remove(index));
+        state.withdraw_output(&output);
+        let _ = state.settle_outputs_off();
     }
 
     /// A full repaint of output `index`, as the monitor shows it.
@@ -139,6 +142,10 @@ pub struct Pacing {
 /// surfaces' presentation feedback ([`super::take_presentation_feedback`]).
 pub type Rendered = Option<smithay::desktop::utils::OutputPresentationFeedback>;
 
+fn is_on(state: &Ede, output: &Output) -> bool {
+    state.desk.space.outputs().any(|o| o == output)
+}
+
 impl Pacing {
     pub fn vblank(&mut self, state: &mut Ede, outputs: &[Output], mut render: impl FnMut(&mut Ede, &Output) -> Rendered) {
         use smithay::{reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind, wayland::presentation::Refresh};
@@ -149,6 +156,10 @@ impl Pacing {
             feedback.presented(now, Refresh::fixed(REFRESH), self.seq, Kind::Vsync);
         }
         for output in outputs {
+            // #AOS-22: switched off, it shows nothing.
+            if !is_on(state, output) {
+                continue;
+            }
             let rendered = render(state, output);
             let presented = rendered.is_some();
             if let Some(feedback) = rendered {
@@ -165,7 +176,7 @@ impl Pacing {
             return;
         }
         for output in outputs {
-            if self.queued.contains_key(&output.name()) {
+            if self.queued.contains_key(&output.name()) || !is_on(state, output) {
                 continue;
             }
             if let Some(feedback) = render(state, output) {
@@ -228,7 +239,7 @@ impl FrameClock {
 
     fn render(renderer: &mut PixmanRenderer, trackers: &mut std::collections::HashMap<String, smithay::backend::renderer::damage::OutputDamageTracker>, state: &mut Ede, output: &Output) -> Rendered {
         let tracker = trackers.entry(output.name()).or_insert_with(|| smithay::backend::renderer::damage::OutputDamageTracker::from_output(output));
-        let elements = super::output_elements(state, output, renderer);
+        let elements = state.zoom_on(output).show(super::output_elements(state, output, renderer));
         match tracker.damage_output(1, &elements) {
             Ok((Some(damage), states)) if !damage.is_empty() => Some(super::take_presentation_feedback(state, output, &states)),
             _ => None,
@@ -260,7 +271,7 @@ impl Harness {
                 let mut event_loop: EventLoop<'static, Ede> = EventLoop::try_new().expect("event loop");
                 let display: Display<Ede> = Display::new().expect("display");
                 let mut state = Ede::new(display, event_loop.handle(), event_loop.get_signal(), config);
-                let mut headless = Headless { renderer: PixmanRenderer::new().expect("pixman"), outputs: Vec::new(), globals: Vec::new() };
+                let mut headless = Headless { renderer: PixmanRenderer::new().expect("pixman"), outputs: Vec::new() };
                 for (i, size) in outputs.into_iter().enumerate() {
                     headless.add_output(&mut state, &format!("HEADLESS-{}", i + 1), size);
                 }
@@ -288,6 +299,7 @@ impl Harness {
                 ready_tx.send(()).ok();
                 event_loop
                     .run(None, &mut state, |state| {
+                        state.typing_aids_prompts();
                         let outputs = headless.borrow().outputs.clone();
                         clock.borrow_mut().hinted(state, &outputs);
                         state.spaces_after_frames();
@@ -463,7 +475,7 @@ impl GlesClock {
         };
         let Some(mode) = output.current_mode() else { return None };
         let started = std::time::Instant::now();
-        let elements = super::output_elements(state, output, renderer);
+        let elements = state.zoom_on(output).show(super::output_elements(state, output, renderer));
         let size = (mode.size.w, mode.size.h);
         if targets.get(&output.name()).is_none_or(|t| t.3 != size) {
             let Ok(buffer) = Offscreen::<GlesRenderbuffer>::create_buffer(renderer, Fourcc::Abgr8888, size.into()) else { return None };

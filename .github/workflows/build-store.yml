@@ -1,0 +1,81 @@
+# The arcOS extension store (#AOS-5), published on store-v* tags (only an admin
+# may create `*-v*` tags). The release is public at once, so each tag needs a
+# person's yes and comes from the release shepherd. The packages are `apps/ede/store/*.app.json`; the
+# release holds the whole store: store.json, every package, SHA256SUMS.txt and
+# its signature. arc-os's website puts the newest release's files at
+# agentremotecontrols.com/store/ on its next deploy, which needs a person's go.
+#
+# The key is the desktop updates' (UPDATE_SIGNING_KEY): it signs only a folder
+# this run built itself, from a commit of master, in a job that compiles nothing.
+name: build-store
+
+on:
+  push:
+    tags: ["store-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is store-vX.Y.Z on a commit of master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^store-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the tag is store-vX.Y.Z"; exit 1; }
+          at="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...master" --jq .status)"
+          [ "$at" = ahead ] || [ "$at" = identical ] || { echo "::error::$GITHUB_SHA is not on master"; exit 1; }
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/cargo-fetch
+        with:
+          restore: 'false'
+      - name: Build the store from its packages
+        working-directory: apps/desktop
+        run: cargo run --locked -p app-host --example store -- ../ede/store "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store
+          path: dist
+      - name: Only the store's own files
+        # store.json and every package of this commit, unchanged.
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          trap 'echo "::error::dist is not the store of apps/ede/store"' ERR
+          sums() { sha256sum "$1"/*.app.json | cut -d' ' -f1 | sort; }
+          other="$(find dist -mindepth 1 -regextype posix-extended ! \( -type f -regex 'dist/(store|[a-z0-9-]+\.app)\.json' \))"
+          built="$(sums dist)"
+          ours="$(sums apps/ede/store)"
+          [ -f dist/store.json ]
+          [ -z "$other" ]
+          [ "$built" = "$ours" ]
+      - name: Signed checksums
+        uses: ./.github/actions/updater-feed
+        with:
+          dir: dist
+          signing-key: ${{ secrets.UPDATE_SIGNING_KEY }}
+          public-key: ${{ vars.UPDATE_SIGNING_PUBKEY }}
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          # NEVER latest: desktop owns releases/latest (build-cli.yml).
+          make_latest: false
+          files: dist/*
+          fail_on_unmatched_files: true

@@ -12,7 +12,7 @@ use arc_voice::Lang;
 
 use super::{Asker, Connected, Hub, Phase, Turn, MAX_TEXT, PREVIEW_TURN};
 use crate::audio::MicIn;
-use crate::session::{hex, Trust};
+use crate::session::{hex, ArcStanding, Trust};
 
 /// How long an ARC's session is kept while its phone is away.
 pub const KEEP_SESSION: Duration = Duration::from_secs(24 * 60 * 60);
@@ -266,6 +266,8 @@ impl Hub {
         self.arcs.remove(&arc);
         self.batteries.remove(&arc);
         self.display.away(&arc);
+        // Only a short break keeps them, not an end.
+        self.display.forget_kept_pictures();
         // Later words of the agent are for nobody.
         if let Some(asked) = self.asked.as_mut().filter(|a| a.arc == arc) {
             asked.over = true;
@@ -293,6 +295,10 @@ impl Hub {
             .collect();
         for (arc, why) in out {
             self.end_session(arc, &why);
+        }
+        // Also one that has no session now.
+        if self.display.kept_pictures_for().is_some_and(|arc| self.trust.arc(&arc) != ArcStanding::Mine) {
+            self.display.forget_kept_pictures();
         }
     }
 

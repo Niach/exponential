@@ -136,6 +136,8 @@ export interface HolderSession {
   parentId: string | null
   status: string
   busy: boolean
+  /** Busy only because background tasks still run after its turn ended. */
+  background?: boolean
   branch: string | null
   /** #FEED-348: the branch its device cut the worktree from; null = not
    *  recorded (queued, or a client below the floor). */
@@ -151,7 +153,9 @@ export interface HolderSession {
  *  it, #EXP-2581, or it waits on `pr:N:closed`) waits for the merge, so it
  *  never holds it, busy or queued. #FEED-400: a descendant whose own
  *  branch heads another live PR (`prBases`: head branch → base) delivers
- *  through that PR: it feeds only when that PR's base feeds. */
+ *  through that PR: it feeds only when that PR's base feeds. A session
+ *  whose turn is over and that only has background tasks left (`background`)
+ *  does not work; a subagent still running is a row of its own and does. */
 export function subtreeHolders<T extends HolderSession>(input: {
   openerId: string | null
   head: string | null
@@ -199,7 +203,7 @@ export function subtreeHolders<T extends HolderSession>(input: {
       }
     }
   }
-  const works = (s: T) => s.status === `queued` || (s.status !== `ended` && s.busy)
+  const works = (s: T) => s.status === `queued` || (s.status !== `ended` && s.busy && !s.background)
   const feeds = (s: T) => {
     if (head === null) return true
     const own = ownPrBase(s)

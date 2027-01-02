@@ -110,6 +110,9 @@ final class AgentComposerModel {
     var landedAgentId: String?
     /// The error toast still up, dismissed by the next send.
     private var errorToastId: UUID?
+    /// #EXP-3045: what landed in which team, and the toast about the rest.
+    @ObservationIgnored private(set) var uploads = UploadLedger<SteerImageMessage.File>()
+    @ObservationIgnored private let uploadToast = UploadToast()
 
     /// The repo registry — one tRPC read; a free request and the `repo`
     /// inputs pick from it.
@@ -324,7 +327,7 @@ final class AgentComposerModel {
     /// The text and the attachments of the composer this one replaces (a
     /// team change under a draft in progress): what is not bound to a team.
     /// The subject, the inputs and the repo pick were the old team's and
-    /// stay behind; the uploads are redone under the new team at the send.
+    /// stay behind; an upload counts for its own team only (`uploads`).
     /// EXP-1450: a composer built before ANY team resolved had no team to
     /// leave behind: its subject (a play button's issues) comes along.
     /// #EXP-2275: `keepPicks` = a live cue moved the team: the picked
@@ -340,20 +343,92 @@ final class AgentComposerModel {
             repoPick = previous.repoPick
         }
         draftText = previous.draftText
-        pendingImages = previous.pendingImages.map { image in
-            var copy = image
-            copy.uploadedId = nil
-            return copy
-        }
-        pendingFiles = previous.pendingFiles.map { file in
-            var copy = file
-            copy.uploadedId = nil
-            copy.uploadedName = nil
-            return copy
-        }
+        pendingImages = previous.pendingImages
+        pendingFiles = previous.pendingFiles
+        uploads = previous.uploads
         landedRootId = previous.landedRootId
         landedAgentId = previous.landedAgentId
         touched = true
+    }
+
+    /// Files from elsewhere (a composer on another server, a saved draft),
+    /// behind the strip's own; `uploads` = what of them landed already.
+    func takeAttachments(
+        images: [PendingSteerImage], files: [PendingSteerFile], uploads known: UploadLedger<SteerImageMessage.File>? = nil
+    ) {
+        if let known, known !== uploads {
+            known.adopt(uploads)
+            uploads = known
+        }
+        pendingImages += images
+        pendingFiles += files
+    }
+
+    /// A saved draft's file, back from its id: nothing uploads it again
+    /// unless the send goes into another team.
+    func restoreAttachment(id: String, _ file: DownloadedAttachment) {
+        let pick: UUID
+        if AttachmentFiles.isInlineImage(contentType: file.contentType) {
+            let image = PendingSteerImage(data: file.data, filename: file.filename, contentType: file.contentType)
+            pick = image.id
+            record(id: id, name: file.filename, pick: pick)
+            pendingImages.append(image)
+        } else {
+            let other = PendingSteerFile(data: file.data, filename: file.filename, contentType: file.contentType)
+            pick = other.id
+            record(id: id, name: file.filename, pick: pick)
+            pendingFiles.append(other)
+        }
+    }
+
+    private func record(id: String, name: String, pick: UUID) {
+        uploads.record(.init(id: id, name: name), for: pick.uuidString, in: UploadTeams.team(of: id) ?? "")
+    }
+
+    /// The strip's picks, images first.
+    var stripIds: [UUID] { pendingImages.map(\.id) + pendingFiles.map(\.id) }
+
+    /// The ids a saved draft names for the strip.
+    var landedIds: [String] { stripIds.compactMap { uploads.uploaded($0.uuidString)?.id } }
+
+    /// The strip's picks that are on no server yet.
+    var unsavedIds: [UUID] { stripIds.filter { uploads.uploaded($0.uuidString) == nil } }
+
+    /// composer-draft.json: picks upload before the send, so the draft can
+    /// name them. Each is tried; answers the ones that failed.
+    func uploadEarly(_ ids: [UUID], teamId: String) async -> [(id: UUID, failure: UploadFailure)] {
+        var failed: [(id: UUID, failure: UploadFailure)] = []
+        for id in ids where stripIds.contains(id) && uploads.uploaded(id.uuidString) == nil {
+            failed += await upload(id, teamId: teamId).map { (id, $0) }
+        }
+        return failed
+    }
+
+    /// The picks that are on no server yet, as failures of one reason.
+    func unsaved(reason: String) -> [UploadFailure] {
+        let open = Set(unsavedIds)
+        return pendingImages.filter { open.contains($0.id) }.map { UploadFailure(name: $0.filename, reason: reason) }
+            + pendingFiles.filter { open.contains($0.id) }.map { UploadFailure(name: $0.filename, reason: reason) }
+    }
+
+    private func upload(_ id: UUID, teamId: String) async -> [UploadFailure] {
+        let image = pendingImages.first { $0.id == id }
+        let file = pendingFiles.first { $0.id == id }
+        guard let data = image?.data ?? file?.data, let name = image?.filename ?? file?.filename,
+              let type = image?.contentType ?? file?.contentType else { return [] }
+        let api = deps.attachmentsApi
+        let accountId = accountId
+        return await uploads.upload([.init(id: id.uuidString, name: name)], to: teamId, reason: { $0.userFacingMessage }) { _ in
+            let uploaded = try await api.uploadTeamSessionImage(
+                accountId: accountId, teamId: teamId, data: data, filename: name, contentType: type
+            )
+            UploadTeams.remember(uploaded.id, teamId: teamId)
+            return SteerImageMessage.File(id: uploaded.id, name: uploaded.filename)
+        }
+    }
+
+    func showUploadFailures(_ failures: [UploadFailure], retry: @escaping @MainActor @Sendable () -> Void) {
+        uploadToast.show(failures, retry: retry)
     }
 
     // MARK: - Load
@@ -936,9 +1011,8 @@ final class AgentComposerModel {
 
     // MARK: - Submit
 
-    /// Upload the pending attachments (sequentially, stamping `uploadedId`
-    /// so a retry after a mid-batch failure never uploads the same file
-    /// twice), then ONE `sessions.send` for a new chat root. On success
+    /// Upload the pending attachments (`uploadPending`: a retry never uploads
+    /// the same file twice), then ONE `sessions.send` for a new chat root. On success
     /// the page opens the chat and `ComposerSend` decides what the field
     /// keeps (EXP-1537: text typed while the send was out stays, only the
     /// sent picks leave); on failure the draft, the chips and the strip stay
@@ -965,58 +1039,21 @@ final class AgentComposerModel {
         // #EXP-1714: a message to an agent uploads through the AGENT's team
         // (the global Assistant's personal one); the pools stay this team's.
         let uploadTeamId = messagedAgentId.flatMap { id in agentRows.first { $0.id == id }?.teamId } ?? teamId
-        var images = pendingImages
-        var files = pendingFiles
         Task {
             defer {
                 sending = false
                 starting = nil
             }
-            for index in images.indices where images[index].uploadedId == nil {
-                do {
-                    let uploaded = try await deps.attachmentsApi.uploadTeamSessionImage(
-                        accountId: accountId,
-                        teamId: uploadTeamId,
-                        data: images[index].data,
-                        filename: images[index].filename,
-                        contentType: images[index].contentType
-                    )
-                    images[index].uploadedId = uploaded.id
-                } catch {
-                    restamp(images: images, files: files)
-                    failed(verb: "upload", thing: "the attachment", error)
-                    return
-                }
-            }
-            // Wave D: then the files, through the same route (any type),
-            // idempotent exactly like the images.
-            for index in files.indices where files[index].uploadedId == nil {
-                do {
-                    let uploaded = try await deps.attachmentsApi.uploadTeamSessionImage(
-                        accountId: accountId,
-                        teamId: uploadTeamId,
-                        data: files[index].data,
-                        filename: files[index].filename,
-                        contentType: files[index].contentType
-                    )
-                    files[index].stamp(uploaded)
-                } catch {
-                    restamp(images: images, files: files)
-                    failed(verb: "upload", thing: "the attachment", error)
-                    return
-                }
-            }
-            restamp(images: images, files: files)
+            guard let up = await uploadPending(teamId: uploadTeamId, retry: { [weak self] in self?.submit() }) else { return }
             let sent = ComposerSend.Content(
                 text: sentText,
-                attachments: images.map(\.id.uuidString) + files.map(\.id.uuidString)
+                attachments: up.picks
             )
-            let imageIds = images.compactMap(\.uploadedId)
-            let attachmentIds = imageIds + files.compactMap(\.uploadedId)
+            let attachmentIds = up.imageIds + up.files.map(\.id)
             let text = AgentComposerPrompt.build(
                 text: sentText,
-                attachmentIds: imageIds,
-                files: files.compactMap(\.wireFile)
+                attachmentIds: up.imageIds,
+                files: up.files
             )
             if let messagedAgentId {
                 await sendToAgent(
@@ -1154,20 +1191,57 @@ final class AgentComposerModel {
         Toaster.shared.show(toast)
     }
 
-    private func dismissErrorToast() {
+    func dismissErrorToast() {
+        uploadToast.dismiss()
         guard let id = errorToastId else { return }
         errorToastId = nil
         Toaster.shared.dismiss(id)
     }
 
-    /// Carry the upload stamps onto the picks STILL in the strip (one removed
-    /// meanwhile stays gone, one added meanwhile stays unstamped), so a
-    /// retry uploads only the rest.
-    private func restamp(images: [PendingSteerImage], files: [PendingSteerFile]) {
-        let imageStamps = Dictionary(uniqueKeysWithValues: images.map { ($0.id, $0) })
-        let fileStamps = Dictionary(uniqueKeysWithValues: files.map { ($0.id, $0) })
-        pendingImages = pendingImages.map { imageStamps[$0.id] ?? $0 }
-        pendingFiles = pendingFiles.map { fileStamps[$0.id] ?? $0 }
+    /// The strip as it landed in one team.
+    struct Uploaded {
+        /// The picks' own ids, in strip order.
+        let picks: [String]
+        let imageIds: [String]
+        let files: [SteerImageMessage.File]
+
+        var attachmentIds: [String] { imageIds + files.map(\.id) }
+    }
+
+    /// #EXP-3045: every pending file into `teamId` (the send's, or the new
+    /// issue's). Each one is tried, what landed there before is not sent
+    /// twice, and one that fails stays in the strip: nil, and the toast names
+    /// it and offers `retry`.
+    func uploadPending(teamId: String, retry: @escaping @MainActor @Sendable () -> Void) async -> Uploaded? {
+        uploadToast.dismiss()
+        let images = pendingImages
+        let files = pendingFiles
+        var removed = false
+        var failures: [UploadFailure] = []
+        let picks = images.map(\.id) + files.map(\.id)
+        for id in picks {
+            guard stripIds.contains(id) else {
+                if uploads.uploaded(id.uuidString, in: teamId) == nil { removed = true }
+                continue
+            }
+            let failed = await upload(id, teamId: teamId)
+            guard !failed.isEmpty else { continue }
+            if stripIds.contains(id) { failures += failed } else { removed = true }
+        }
+        guard failures.isEmpty else {
+            uploadToast.show(failures, retry: retry)
+            return nil
+        }
+        guard !removed else {
+            // The failed one was taken out meanwhile: the strip as it is now.
+            Task { @MainActor in retry() }
+            return nil
+        }
+        return Uploaded(
+            picks: picks.map(\.uuidString),
+            imageIds: images.compactMap { uploads.uploaded($0.id.uuidString, in: teamId)?.id },
+            files: files.compactMap { uploads.uploaded($0.id.uuidString, in: teamId) }
+        )
     }
 
     /// EXP-1537 (`composer-send.json`): the send is out — the CURRENT field

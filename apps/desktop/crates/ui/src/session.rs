@@ -6,7 +6,7 @@
 //! `AuthStore`, one blocking `AuthClient`, the data dir). It is installed by
 //! the app shell at bootstrap, before any window opens.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Global};
@@ -272,14 +272,18 @@ fn claim_timezone(account: &api::Account, cx: &mut App) {
 /// (Local claude children survive sign-out unchanged — pre-existing
 /// behavior; only the synced rows are closed out here.)
 ///
-/// The answer's channel closes once the server round trips are over.
-pub fn sign_out_active(cx: &mut App) -> flume::Receiver<()> {
+/// The answer's channel closes once the server round trips are over; before
+/// that, it says what stays on the server.
+pub fn sign_out_active(cx: &mut App) -> flume::Receiver<api::users::Left> {
     // #EDE-226: on Exponential Desktop the app holds the login's account, so
     // its sign-out is the login's: the keys and the stores go too.
-    sign_out_with(crate::session_holder::holds_login(), cx)
+    let forget = crate::session_holder::holds_login();
+    sign_out_with(forget, forget, cx)
 }
 
-pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
+/// `service` = the background service's install leaves the account too;
+/// `forget` = what this computer keeps of the account goes.
+pub(crate) fn sign_out_with(forget: bool, service: bool, cx: &mut App) -> flume::Receiver<api::users::Left> {
     let (running, over) = flume::bounded(1);
     let store = Store::global(cx).clone();
     let Some(account_id) = store.session(cx).account_id().map(String::from) else {
@@ -333,24 +337,23 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
         crate::feedback::Blocking::begin(crate::feedback::BLOCKING_SIGN_OUT, cx);
         let forgetting = forget.then(|| Arc::clone(&auth.auth));
         let ends = cx.background_executor().spawn(async move {
-            let _running = running;
             // First: what else is slow must not keep the keys alive.
             let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
             let keys = api::users::revoke_computer_keys(&trpc, &data_dir, &account.id);
             if let Err(err) = &keys {
                 eprintln!("[exp-desktop] session: revoking this computer's keys failed: {err}");
             }
-            if forgetting.is_some() {
+            let mut installs = Ok(());
+            if service {
                 // The CLI daemon's install of this login too.
-                let trpc = api::TrpcClient::new(&account.instance_url, Arc::new(api::StaticToken(token.clone())));
-                steer::enet::revoke_stored_blocking(&trpc, &steer::enet::identity_path(&data_dir, &account.id, steer::enet::InstallKind::Daemon));
+                installs = crate::reset::revoke_service(&trpc, &data_dir, &account.id);
             }
             if let Some(enet) = enet {
                 let trpc = api::TrpcClient::new(
                     &account.instance_url,
                     Arc::new(api::StaticToken(token.clone())),
                 );
-                enet.revoke_blocking(&backend_exponential::TrpcInstalls(Arc::new(trpc)));
+                installs = installs.and(enet.revoke_blocking(&backend_exponential::TrpcInstalls(Arc::new(trpc))));
             }
             if !session_ids.is_empty() {
                 let trpc = api::TrpcClient::new(
@@ -375,6 +378,9 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) -> flume::Receiver<()> {
             }
             if let Some(store) = forgetting {
                 store.forget_account(&account.id, &data_dir);
+            }
+            if let Some(stays) = crate::reset::stays(&keys, &installs, &session) {
+                let _ = running.send(stays);
             }
             api::users::left(&keys, &session)
         });
@@ -463,18 +469,17 @@ fn expired(account_id: &str, cx: &mut App) {
 /// testing fresh-install flows): sign everything out, delete ALL local IDE
 /// state, and relaunch onto the login screen.
 ///
-/// Deletes ALL THREE local roots — the data dir (`accounts.json`, tokens,
+/// Deletes both local roots: the data dir (`accounts.json`, tokens,
 /// per-account sync DBs, `settings.json`, session registry, hook/action
-/// scratch), the window-state dir (`window-size.json`, `layouts/`,
-/// `updates/`; a DIFFERENT directory on macOS), and — since EXP-369 — the
-/// repos root with every clone and worktree under it (the confirm dialog
-/// names the path and warns about uncommitted work). Deletion is
-/// best-effort: a straggling handle (Windows file locks, a detached sqlite
-/// reader) logs and moves on — the restart lands on whatever is left, which
-/// a fresh boot recreates or re-deletes.
+/// scratch) and the window-state dir (`window-size.json`, `layouts/`,
+/// `updates/`; a DIFFERENT directory on macOS). Never the repositories'
+/// folder, also when it lies in one of them ([`crate::reset::Kept`]).
+/// Deletion is best-effort: a straggling handle (Windows file locks, a
+/// detached sqlite reader) logs and moves on — the restart lands on whatever
+/// is left, which a fresh boot recreates or re-deletes.
 ///
 /// The sign-outs come first, for at most [`RESET_WAITS`]: without a server
-/// the reset goes on.
+/// the reset goes on, and the sign-in screen says what stays there.
 pub fn reset_ide_data(cx: &mut App) {
     let auth = AuthContext::global(cx).clone();
     let store = Store::global(cx).clone();
@@ -484,66 +489,49 @@ pub fn reset_ide_data(cx: &mut App) {
     // grace); other signed-in accounts get their sockets stopped and their
     // sessions revoked best-effort.
     let active = store.session(cx).account_id().map(String::from);
-    let mut running = vec![sign_out_active(cx)];
-    for account in auth.auth.signed_in_accounts() {
-        if Some(&account.id) == active.as_ref() {
-            continue;
-        }
+    let data_dir = auth.data_dir.clone();
+    let unreachable = crate::reset::unreachable_installs(&data_dir);
+    let others: Vec<(PathBuf, api::Account, String)> = auth
+        .auth
+        .signed_in_accounts()
+        .into_iter()
+        .filter(|account| Some(&account.id) != active.as_ref())
+        .filter_map(|account| auth.auth.token(&account.id).map(|token| (data_dir.clone(), account, token)))
+        .collect();
+    let mut tokens: Vec<String> = others.iter().map(|(_, _, token)| token.clone()).collect();
+    tokens.extend(active.as_ref().and_then(|active| auth.auth.token(active)));
+    let mut running = vec![sign_out_with(crate::session_holder::holds_login(), true, cx)];
+    for (_, account, _) in &others {
         crate::steer_wiring::stop_control_channel(&account.id, cx);
         crate::device_sync::stop_device_sync(&account.id, cx);
-        if let Some(token) = auth.auth.token(&account.id) {
-            let client = Arc::clone(&auth.client);
-            let instance = account.instance_url.clone();
-            let (data_dir, account_id) = (auth.data_dir.clone(), account.id.clone());
-            let (work, over) = flume::bounded::<()>(1);
-            running.push(over);
-            cx.background_executor()
-                .spawn(async move {
-                    let _work = work;
-                    let trpc = api::TrpcClient::new(&instance, Arc::new(api::StaticToken(token.clone())));
-                    if let Err(err) = api::users::revoke_computer_keys(&trpc, &data_dir, &account_id) {
-                        log::warn!("[exp-desktop] reset: revoking this computer's keys failed: {err}");
-                    }
-                    if let Err(err) = client.sign_out(&instance, &token) {
-                        log::warn!("[exp-desktop] reset: server-side sign-out failed: {err}");
-                    }
-                })
-                .detach();
-        }
+        // The service lets go of the account before its install leaves.
+        auth.auth.sign_out(&account.id);
+    }
+    for (dir, account, token) in others.into_iter().chain(crate::reset::backend_sign_ins(&data_dir, &tokens)) {
+        let (work, over) = flume::bounded(1);
+        running.push(over);
+        cx.background_executor()
+            .spawn(async move {
+                if let Some(stays) = crate::reset::leave(&account.instance_url, &token, &dir, &account.id) {
+                    let _ = work.send(stays);
+                }
+            })
+            .detach();
     }
 
     crate::sealed_files::close();
-    let chat_files = auth.data_dir.clone();
-    let mut roots = vec![auth.data_dir.clone()];
-    if let Some(local) = crate::window_size::app_data_dir() {
-        if !roots.contains(&local) {
-            roots.push(local);
-        }
-    }
-    // EXP-369: the clones go too. The path is user-editable (Settings →
-    // Tools), so it only qualifies when it is strictly INSIDE the user's home
-    // directory (see [`repos_root_is_deletable`]) — never `/`, `/Users`,
-    // `/home`, `/tmp` or `~` itself.
-    let repos_root = CodingHub::global(cx)
-        .read(cx)
-        .settings
-        .repos_root_path();
-    let sane = repos_root_is_deletable(&repos_root, dirs::home_dir().as_deref());
-    if sane && !roots.contains(&repos_root) {
-        roots.push(repos_root);
-    }
+    let roots = reset_roots(cx);
+    let repos_root = CodingHub::global(cx).read(cx).settings.repos_root_path();
     cx.spawn(async move |cx| {
         cx.background_executor()
             .spawn(async move {
                 // The keys' ids are in there: revoked first, then deleted.
-                over_within(&running, RESET_WAITS);
-                api::chat_files::wipe_all(&chat_files);
-                for root in roots {
-                    // Goes on after a file another program has open.
-                    if !api::chat_files::delete(&root) {
-                        log::warn!("[ui] reset: could not fully delete {}", root.display());
-                    }
-                }
+                let stays = crate::reset::answers_within(&running, RESET_WAITS).or(unreachable.then_some(api::users::SERVER_MISSED));
+                let kept = crate::reset::Kept::new(crate::reset::repos_folders(repos_root, &data_dir));
+                kept.close_chat_files(&data_dir);
+                let stays_here: Vec<PathBuf> = roots.iter().flat_map(|root| kept.delete_around(root)).collect();
+                crate::reset::note_stays(&data_dir, &stays_here);
+                crate::reset::note(&data_dir, stays);
             })
             .await;
         let _ = cx.update(|cx| crate::update::relaunch(None, cx));
@@ -551,34 +539,22 @@ pub fn reset_ide_data(cx: &mut App) {
     .detach();
 }
 
+/// The folders [`reset_ide_data`] deletes.
+fn reset_roots(cx: &App) -> Vec<PathBuf> {
+    let mut roots = vec![AuthContext::global(cx).data_dir.clone()];
+    roots.extend(crate::window_size::app_data_dir().filter(|dir| *dir != roots[0]));
+    roots
+}
+
+/// The repositories' folder, when nothing in it goes with a reset: always,
+/// unless it holds one of the folders that do.
+pub(crate) fn reset_keeps_folder(cx: &mut App) -> Option<PathBuf> {
+    let folder = CodingHub::global(cx).read(cx).settings.repos_root_path();
+    (!crate::reset::lies_in(&folder, &reset_roots(cx))).then_some(folder)
+}
+
 /// How long [`reset_ide_data`] waits for the server.
 const RESET_WAITS: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// Blocks until every channel of `running` is closed, `within` at most in
-/// all. `false` = something still runs.
-fn over_within(running: &[flume::Receiver<()>], within: std::time::Duration) -> bool {
-    let deadline = std::time::Instant::now() + within;
-    running.iter().all(|over| matches!(over.recv_deadline(deadline), Err(flume::RecvTimeoutError::Disconnected)))
-}
-
-/// Whether [`reset_ide_data`] may recursively delete `repos_root`. The path is
-/// user-editable (Settings → Tools), so the bar is deliberately high: the
-/// user's home directory must be a PROPER ancestor of it. That refuses the
-/// filesystem root, `~` itself, and every shared parent a stray setting could
-/// name (`/Users`, `/home`, `/tmp`, `/`), while allowing the default
-/// `~/.exponential/repos` and any other in-home location. An unknown home dir
-/// (`home == None`) refuses outright — nothing to prove containment against.
-fn repos_root_is_deletable(repos_root: &Path, home: Option<&Path>) -> bool {
-    // `..` would satisfy the prefix test while resolving anywhere (`~/../..`).
-    if repos_root
-        .components()
-        .any(|component| matches!(component, std::path::Component::ParentDir))
-    {
-        return false;
-    }
-    repos_root.parent().is_some()
-        && home.is_some_and(|home| repos_root != home && repos_root.starts_with(home))
-}
 
 /// The startup session bootstrap (app-shell wiring):
 ///
@@ -624,6 +600,7 @@ fn on_exponential_desktop() -> bool {
 fn dev_inject_session(server: String, token: String, cx: &mut App) {
     let auth = AuthContext::global(cx).clone();
     let store = Store::global(cx).clone();
+    crate::reset::somebody_comes();
     store.begin_sign_in(cx);
     eprintln!("[exp-desktop] session: DEV bootstrap via EXP_DEV_SERVER={server}");
 
@@ -671,25 +648,6 @@ fn dev_inject_session(server: String, token: String, cx: &mut App) {
 mod tests {
     use super::*;
 
-    /// #ARC-44: the reset deletes the keys' ids only once they are used, or
-    /// when a server takes too long.
-    #[test]
-    fn a_reset_waits_for_the_sign_outs_but_not_forever() {
-        use std::time::{Duration, Instant};
-        let (first, first_over) = flume::bounded::<()>(1);
-        let (second, second_over) = flume::bounded::<()>(1);
-        let running = [first_over, second_over];
-        let from = Instant::now();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            drop(first);
-        });
-        assert!(!over_within(&running, Duration::from_millis(400)), "one never answers");
-        assert!(from.elapsed() >= Duration::from_millis(400));
-        drop(second);
-        assert!(over_within(&running, Duration::from_secs(60)));
-    }
-
     /// #EDE-231: a login that starts on a saved Local pick keeps its
     /// signed-in account's device online beside it; a Local desktop's own
     /// account is never one (it has no device).
@@ -729,34 +687,5 @@ mod tests {
         });
         std::mem::forget(dir);
         let _ = cx.add_window_view(|_, _| gpui::Empty);
-    }
-
-    /// EXP-367: "Reset IDE data" only recurses into a repos root the home
-    /// directory PROPERLY contains — every shared parent is refused.
-    #[test]
-    fn repos_root_must_live_under_the_home_directory() {
-        let home = PathBuf::from("/Users/dev");
-        let deletable = |path: &str| repos_root_is_deletable(Path::new(path), Some(&home));
-
-        assert!(deletable("/Users/dev/.exponential/repos"));
-        assert!(deletable("/Users/dev/code"));
-
-        assert!(!deletable("/Users/dev")); // home itself
-        assert!(!deletable("/Users")); // the shared parent of every home
-        assert!(!deletable("/home"));
-        assert!(!deletable("/tmp"));
-        assert!(!deletable("/"));
-        assert!(!deletable("/Users/other/code")); // a sibling user's tree
-        assert!(!deletable("/Users/dev/../other")); // escapes via `..`
-        assert!(!deletable("/Users/dev/..")); // ditto, straight to /Users
-    }
-
-    /// No resolvable home directory ⇒ nothing to prove containment against.
-    #[test]
-    fn repos_root_without_a_home_directory_is_refused() {
-        assert!(!repos_root_is_deletable(
-            Path::new("/Users/dev/.exponential/repos"),
-            None
-        ));
     }
 }

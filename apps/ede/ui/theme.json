@@ -34,6 +34,25 @@
       }
     }
   },
+  "contrast": {
+    "dark": {
+      "color": {
+        "background": "#000000",
+        "foreground": "#ffffff",
+        "card": "#000000",
+        "cardForeground": "#ffffff",
+        "popover": "#000000",
+        "popoverForeground": "#ffffff",
+        "primary": "#ffffff",
+        "primaryForeground": "#000000",
+        "mutedForeground": "#dcdce0",
+        "border": "#96969c",
+        "borderStrong": "#c8c8ce",
+        "input": "#96969c",
+        "ring": "#ffffff"
+      }
+    }
+  },
   "tokens": {
     "spacing": {
       "xxs": 2,

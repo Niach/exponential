@@ -221,7 +221,7 @@ class SteerConnectionStore @Inject constructor(
         val root = if (rootId == row.id) row else sessions.getById(rootId) ?: return null
         val publicKey = root.sealPublicKey ?: return null
         val epoch = root.sealEpoch ?: 1
-        if (SealedKeys.of(rootId)[epoch] == null) return null
+        if (SealedKeys.of(rootId)[epoch] == null || enetNodes.keyLocked(accountId, rootId, epoch)) return null
         return TreeSteerSealer(SealedFfi, publicKey, epoch) { SealedKeys.of(rootId) }
     }
 

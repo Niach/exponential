@@ -34,6 +34,8 @@ use std::{
 
 use gpui::{App, AppContext as _, Entity, Global, Window};
 use serde::Deserialize;
+use updater::parse_semver;
+pub(crate) use updater::is_newer;
 
 /// GitHub's release list: the FALLBACK only (EXP-1761: the unauthenticated API
 /// allows 60 calls/h per IP, shared by every app on the machine), for when the
@@ -1020,43 +1022,9 @@ fn build_plan(assets: &[ReleaseAsset]) -> Option<UpdatePlan> {
     })
 }
 
-/// Numeric `major.minor.patch` compare (pre-release/build metadata ignored —
-/// good enough for a "download available" nudge; the human decides). Shared
-/// with the "My devices" rows, which nudge on `CLIENT_LATEST_VERSION_*`.
-pub(crate) fn is_newer(candidate: &str, current: &str) -> bool {
-    parse_semver(candidate) > parse_semver(current)
-}
-
-fn parse_semver(v: &str) -> (u64, u64, u64) {
-    let core = v.trim().split(['-', '+']).next().unwrap_or(v);
-    let mut parts = core.split('.').map(|p| p.trim().parse::<u64>().unwrap_or(0));
-    (
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn semver_ordering() {
-        assert!(is_newer("0.2.0", "0.1.0"));
-        assert!(is_newer("1.0.0", "0.9.9"));
-        assert!(is_newer("0.1.1", "0.1.0"));
-        assert!(!is_newer("0.1.0", "0.1.0"));
-        assert!(!is_newer("0.1.0", "0.2.0"));
-    }
-
-    #[test]
-    fn semver_ignores_prerelease_and_build() {
-        assert_eq!(parse_semver("1.2.3-rc.1"), (1, 2, 3));
-        assert_eq!(parse_semver("1.2.3+build.5"), (1, 2, 3));
-        assert_eq!(parse_semver("desktop-v1.2.3"), (0, 0, 0)); // prefix must be stripped first
-        assert_eq!(parse_semver("2.0"), (2, 0, 0));
-    }
 
     #[test]
     fn tag_prefix_gates_desktop_releases() {

@@ -18,6 +18,8 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
+use ede_protocol::{color, input_method::InputMethod};
+
 use crate::settings;
 
 fn demo() -> bool {
@@ -67,6 +69,12 @@ pub fn pages_json() -> Value {
         "themes": {"accent": crate::accent::chosen(), "accents": crate::accent::options()},
         "hotcorners": hot_corners_json(&settings::read_table()),
         "screensaver": screensaver_json(&settings::read_table()),
+        "effects": effects_json(&settings::read_table()),
+        "accessibility": accessibility_json(&settings::read_table()),
+        "zoom": zoom_json(&settings::read_table()),
+        "inputMethod": input_method_json(settings::input_method(), |m| Path::new(m.program()).exists(), |m| settings_tool(m)),
+        "color": color_now(),
+        "applets": crate::applets::now().page_json(&crate::applets::missing()),
         "privacy": privacy_json(ede_protocol::ScreenPermission::path().map(|p| ede_protocol::ScreenPermission::read(&p)).unwrap_or_default()),
         "users": {"list": std::fs::read_to_string("/etc/passwd").map(|t| parse_users(&t)).unwrap_or_default()},
     })
@@ -117,7 +125,32 @@ pub fn handle(args: &Value) -> Result<Handled, String> {
     let key = args.get("key").and_then(Value::as_str).ok_or("key is a string")?;
     let value = args.get("value").cloned().unwrap_or(Value::Null);
     match page {
-        "keyboard" | "windows" => {
+        // #AOS-15: what the apps are told goes first: a refusal there keeps both.
+        "accessibility" if key == "high_contrast" => {
+            let change = config_change(page, key, &value)?;
+            let before = accessibility_json(&settings::read_table())[key].as_bool().unwrap_or(false);
+            let tell = |on: bool| settings::persist_portal_appearance(key, on.then_some(toml::Value::Boolean(true)));
+            tell(value.as_bool().unwrap_or(false))?;
+            settings::persist_config(&change).inspect_err(|_| {
+                let _ = tell(before);
+            })?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "input-method" if key == "use" => {
+            let id = value.as_str().ok_or("use is an input method")?;
+            let method = InputMethod::from_id(id);
+            if method.is_none() && id != NO_INPUT_METHOD {
+                return Err(format!("{id}: no such input method"));
+            }
+            settings::persist_or_drop("input_method", key, method.map(|m| toml::Value::String(m.id().into())))?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "color" => {
+            let path = value.as_str().ok_or("value is a profile")?;
+            settings::persist_color_profile(key, Some(path).filter(|p| *p != NO_PROFILE))?;
+            Ok(Handled::Applied { reload: true })
+        }
+        "keyboard" | "windows" | "effects" | "accessibility" | "zoom" => {
             settings::persist_config(&config_change(page, key, &value)?)?;
             Ok(Handled::Applied { reload: true })
         }
@@ -199,8 +232,8 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
 // ---- compositor.toml: [keyboard] and [windows] ----------------------------
 
 /// The keys a page may write, with their TOML type (`s` string, `i`
-/// integer, `b` boolean): `[keyboard]` and `[windows]` as the compositor
-/// reads them (`deny_unknown_fields`: nothing else goes in).
+/// integer, `b` boolean): `[keyboard]`, `[windows]`, `[effects]`,
+/// `[accessibility]` and `[zoom]` as the compositor reads them (`deny_unknown_fields`: nothing else goes in).
 const CONFIG_KEYS: &[(&str, &str, char)] = &[
     ("keyboard", "layout", 's'),
     ("keyboard", "variant", 's'),
@@ -211,6 +244,18 @@ const CONFIG_KEYS: &[(&str, &str, char)] = &[
     ("windows", "edge_tiling_px", 'i'),
     ("windows", "corner_px", 'i'),
     ("windows", "panel_margin", 'i'),
+    ("effects", "animations", 'b'),
+    ("effects", "window_shadows", 'b'),
+    ("accessibility", "high_contrast", 'b'),
+    ("accessibility", "large_text", 'b'),
+    ("accessibility", "sticky_keys", 'b'),
+    ("accessibility", "slow_keys", 'b'),
+    ("accessibility", "slow_delay", 'i'),
+    ("accessibility", "bounce_keys", 'b'),
+    ("accessibility", "bounce_delay", 'i'),
+    ("accessibility", "mouse_keys", 'b'),
+    ("zoom", "enabled", 'b'),
+    ("zoom", "percent", 'i'),
 ];
 
 /// `{section: {key: value}}` for `settings::persist_config`, the value
@@ -239,6 +284,150 @@ pub fn windows_json(table: &toml::Table) -> Value {
         "panel_margin": int("panel_margin", 10),
         "titleBar": "Maximize",
         "altTab": "Most recent first",
+    })
+}
+
+/// The Effects page: `[effects]` (#AOS-32), both on by default.
+fn effects_json(t: &toml::Table) -> Value {
+    let on = |key: &str| t.get("effects").and_then(|e| e.get(key)).and_then(|v| v.as_bool()).unwrap_or(true);
+    json!({"animations": on("animations"), "window_shadows": on("window_shadows")})
+}
+
+/// The Accessibility page's magnifier: `[zoom]` (#AOS-28).
+fn zoom_json(t: &toml::Table) -> Value {
+    let get = |key: &str| t.get("zoom").and_then(|z| z.get(key));
+    json!({
+        "enabled": get("enabled").and_then(|v| v.as_bool()).unwrap_or(false),
+        "percent": get("percent").and_then(|v| v.as_integer()).unwrap_or(200),
+    })
+}
+
+/// The Accessibility page: `[accessibility]` (#AOS-15), all off by default.
+fn accessibility_json(t: &toml::Table) -> Value {
+    let get = |key: &str| t.get("accessibility").and_then(|a| a.get(key));
+    let mut out = json!({});
+    for key in ["high_contrast", "large_text", "sticky_keys", "slow_keys", "bounce_keys", "mouse_keys"] {
+        out[key] = json!(get(key).and_then(|v| v.as_bool()).unwrap_or(false));
+    }
+    for key in ["slow_delay", "bounce_delay"] {
+        out[key] = json!(get(key).and_then(|v| v.as_integer()).unwrap_or(300));
+    }
+    out
+}
+
+/// What the Color page knows of a screen.
+#[derive(Clone)]
+pub struct ColorScreen {
+    name: String,
+    label: String,
+    /// Its graphics card takes a calibration.
+    takes: bool,
+}
+
+/// The person's screens while the Color page is open.
+static COLOR_SCREENS: Mutex<Vec<ColorScreen>> = Mutex::new(Vec::new());
+
+pub fn set_color_screens(outputs: &[ede_protocol::OutputInfo]) {
+    let screens = color_screens(outputs.iter().filter(|o| o.is_persons()).map(|o| screen(&o.name, &settings::output_label(o), o.calibrates)).collect());
+    *COLOR_SCREENS.lock().unwrap_or_else(|p| p.into_inner()) = screens;
+}
+
+/// In order, two of one make told apart by where they are plugged in.
+fn color_screens(mut screens: Vec<ColorScreen>) -> Vec<ColorScreen> {
+    screens.sort_by(|a, b| a.name.cmp(&b.name));
+    let labels: Vec<String> = screens.iter().map(|s| s.label.clone()).collect();
+    for s in &mut screens {
+        if s.label != s.name && labels.iter().filter(|l| **l == s.label).count() > 1 {
+            s.label = format!("{} ({})", s.label, s.name);
+        }
+    }
+    screens
+}
+
+fn screen(name: &str, label: &str, takes: bool) -> ColorScreen {
+    ColorScreen { name: name.into(), label: label.into(), takes }
+}
+
+const NO_PROFILE: &str = "none";
+
+fn color_now() -> Value {
+    let screens = COLOR_SCREENS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if screens.is_empty() {
+        return json!({"screens": [], "any": false});
+    }
+    let table = settings::read_table();
+    color_json(&screens, &table, &color_profiles(color::installed(&color::folders()), &table))
+}
+
+/// The profiles (path, name) to choose from: the `installed` ones and those
+/// the file names from elsewhere. One without a calibration changes nothing,
+/// so it is no choice.
+fn color_profiles(installed: Vec<(PathBuf, color::Profile)>, t: &toml::Table) -> Vec<(String, String)> {
+    let named = t.get("outputs").and_then(|o| o.as_array()).into_iter().flatten().filter_map(|o| o.get("color_profile")?.as_str());
+    let mut profiles = installed;
+    for path in named.map(PathBuf::from) {
+        if !profiles.iter().any(|(p, _)| *p == path) {
+            profiles.extend(color::read(&path).map(|profile| (path, profile)));
+        }
+    }
+    profiles.into_iter().filter(|(_, p)| p.calibration.is_some()).map(|(path, p)| (path.to_string_lossy().into_owned(), p.name)).collect()
+}
+
+/// The Color page: each screen with the profiles (path, name) it can show.
+fn color_json(screens: &[ColorScreen], t: &toml::Table, profiles: &[(String, String)]) -> Value {
+    let options: Vec<Value> = std::iter::once(json!({"label": "None", "value": NO_PROFILE})).chain(profiles.iter().map(|(path, name)| json!({"label": name, "value": path}))).collect();
+    let chosen = |name: &str| {
+        let outputs = t.get("outputs")?.as_array()?;
+        let path = outputs.iter().find(|o| o.get("name").and_then(|n| n.as_str()) == Some(name))?.get("color_profile")?.as_str()?;
+        // One that was deleted since is none.
+        profiles.iter().any(|(p, _)| p == path).then_some(path)
+    };
+    let rows: Vec<Value> = screens.iter().map(|s| json!({"name": s.name, "label": s.label, "takes": s.takes, "use": chosen(&s.name).unwrap_or(NO_PROFILE), "options": options})).collect();
+    json!({"screens": rows, "any": screens.iter().any(|s| s.takes)})
+}
+
+/// Copies the profile `from` into the person's folder, where the page lists
+/// it; refuses one that would change nothing.
+pub fn add_color_profile(from: &Path, folder: &Path) -> Result<(), String> {
+    let profile = color::read(from).ok_or("This file is not a screen's color profile.")?;
+    if profile.calibration.is_none() {
+        return Err(format!("{} has no calibration, so it would change nothing.", profile.name));
+    }
+    let failed = |e: std::io::Error| e.to_string();
+    let bytes = std::fs::read(from).map_err(failed)?;
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+    for n in 1.. {
+        let to = folder.join(if n == 1 { format!("{stem}.icc") } else { format!("{stem}-{n}.icc") });
+        match std::fs::read(&to) {
+            Ok(there) if there == bytes => return Ok(()),
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return std::fs::write(&to, &bytes).map_err(failed),
+            Err(e) => return Err(failed(e)),
+        }
+    }
+    Ok(())
+}
+
+/// The Select's value without one.
+const NO_INPUT_METHOD: &str = "none";
+
+fn settings_tool(method: InputMethod) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(method.settings()).is_file()))
+}
+
+/// The Input Method page: none and the installed ones; `settings` = the
+/// chosen one's own settings, where they are installed.
+fn input_method_json(now: Option<InputMethod>, installed: impl Fn(InputMethod) -> bool, has_settings: impl Fn(InputMethod) -> bool) -> Value {
+    let found: Vec<InputMethod> = InputMethod::ALL.into_iter().filter(|m| installed(*m)).collect();
+    // One that was uninstalled since is none.
+    let now = now.filter(|m| found.contains(m));
+    let options: Vec<Value> = std::iter::once(json!({"label": "None", "value": NO_INPUT_METHOD})).chain(found.iter().map(|m| json!({"label": m.name(), "value": m.id()}))).collect();
+    json!({
+        "use": now.map_or(NO_INPUT_METHOD, InputMethod::id),
+        "options": options,
+        "any": !found.is_empty(),
+        "settings": now.filter(|m| has_settings(*m)).map(InputMethod::settings).unwrap_or_default(),
     })
 }
 
@@ -872,6 +1061,12 @@ fn demo_pages() -> Value {
         "themes": {"accent": "default", "accents": crate::accent::options()},
         "hotcorners": hot_corners_json(&toml::Table::new()),
         "screensaver": screensaver_json(&toml::Table::new()),
+        "effects": effects_json(&toml::Table::new()),
+        "accessibility": accessibility_json(&toml::Table::new()),
+        "zoom": zoom_json(&toml::Table::new()),
+        "inputMethod": input_method_json(Some(InputMethod::Fcitx5), |_| true, |_| true),
+        "color": color_json(&[screen("HEADLESS-1", "arcOS (headless)", true), screen("DP-1", "LG HDR 4K", true)], &toml::from_str("[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"/D65\"").unwrap_or_default(), &[("/D65".into(), "D65".into())]),
+        "applets": crate::applets::Applets::default().page_json(&[]),
         "privacy": privacy_json(ede_protocol::ScreenPermission { allowed: Some(true) }),
         "users": {"list": parse_users("root:x:0:0:root:/root:/bin/bash\ndanny:x:1000:1000:Danny,,,:/home/danny:/bin/bash\nguest:x:1001:1001:Guest:/home/guest:/bin/bash\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")},
     })
@@ -880,6 +1075,105 @@ fn demo_pages() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_offers_the_profiles_and_a_deleted_one_is_none() {
+        let t: toml::Table = toml::from_str("[[outputs]]\nname = \"DP-1\"\ncolor_profile = \"/a.icc\"\n[[outputs]]\nname = \"DP-2\"\ncolor_profile = \"/gone.icc\"").unwrap();
+        let page = color_json(&[screen("DP-1", "One", true), screen("DP-2", "Two", false)], &t, &[("/a.icc".into(), "A".into())]);
+        assert_eq!(page["screens"][0], json!({"name": "DP-1", "label": "One", "takes": true, "use": "/a.icc", "options": [{"label": "None", "value": "none"}, {"label": "A", "value": "/a.icc"}]}));
+        assert_eq!((&page["screens"][1]["use"], &page["screens"][1]["takes"], &page["any"]), (&json!("none"), &json!(false), &json!(true)));
+        assert_eq!(color_json(&[screen("DP-2", "Two", false)], &t, &[])["any"], false);
+    }
+
+    #[test]
+    fn two_screens_of_one_make_are_told_apart() {
+        let labels = |screens| color_screens(screens).into_iter().map(|s| s.label).collect::<Vec<_>>();
+        assert_eq!(labels(vec![screen("DP-2", "LG HDR 4K", true), screen("DP-1", "LG HDR 4K", true), screen("eDP-1", "AUO", true)]), ["LG HDR 4K (DP-1)", "LG HDR 4K (DP-2)", "AUO"]);
+    }
+
+    #[test]
+    fn a_profile_named_by_hand_is_listed_while_it_can_be_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("hand.icc"), icc(true)).unwrap();
+        std::fs::write(at("plain.icc"), icc(false)).unwrap();
+        let listed = (PathBuf::from("/a.icc"), color::Profile { name: "A".into(), ..color::read(&at("hand.icc")).unwrap() });
+        let t = |name: &str| toml::from_str::<toml::Table>(&format!("[[outputs]]\nname = \"DP-1\"\ncolor_profile = {:?}", at(name))).unwrap();
+        let used = |name: &str| {
+            let profiles = color_profiles(vec![listed.clone()], &t(name));
+            (profiles.len(), color_json(&[screen("DP-1", "One", true)], &t(name), &profiles)["screens"][0]["use"].clone())
+        };
+        assert_eq!(used("hand.icc"), (2, json!(at("hand.icc"))));
+        assert_eq!(used("plain.icc"), (1, json!("none")));
+        assert_eq!(used("gone.icc"), (1, json!("none")));
+    }
+
+    /// A screen profile with these tags' bytes: one straight `vcgt`, or none.
+    fn icc(calibrated: bool) -> Vec<u8> {
+        let mut b = vec![0; 128];
+        b[12..20].copy_from_slice(b"mntrRGB ");
+        b[36..40].copy_from_slice(b"acsp");
+        b.extend([&1u32.to_be_bytes()[..], if calibrated { b"vcgt" } else { b"none" }, &144u32.to_be_bytes(), &22u32.to_be_bytes(), b"vcgt\0\0\0\0\0\0\0\0"].concat());
+        b.extend([1u16, 2, 2, 0, 65535].into_iter().flat_map(u16::to_be_bytes));
+        b
+    }
+
+    #[test]
+    fn an_added_profile_is_copied_once_and_a_useless_one_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, folder) = (dir.path().join("my.icm"), dir.path().join("icc"));
+        std::fs::write(&from, icc(false)).unwrap();
+        assert!(add_color_profile(&from, &folder).unwrap_err().contains("no calibration"));
+        std::fs::write(&from, "text").unwrap();
+        assert!(add_color_profile(&from, &folder).is_err());
+        assert!(!folder.exists(), "nothing was written");
+        std::fs::write(&from, icc(true)).unwrap();
+        add_color_profile(&from, &folder).unwrap();
+        add_color_profile(&from, &folder).unwrap();
+        // Another one of the same name goes beside it.
+        std::fs::write(&from, [icc(true), vec![0]].concat()).unwrap();
+        add_color_profile(&from, &folder).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["my-2.icc", "my.icc"]);
+        assert_eq!(color::installed(&[folder]).len(), 2);
+    }
+
+    #[test]
+    fn effects_are_on_until_switched_off() {
+        assert_eq!(effects_json(&toml::Table::new()), json!({"animations": true, "window_shadows": true}));
+        assert_eq!(effects_json(&"[effects]\nanimations = false".parse().unwrap()), json!({"animations": false, "window_shadows": true}));
+        assert_eq!(config_change("effects", "window_shadows", &json!(false)).unwrap(), json!({"effects": {"window_shadows": false}}));
+        assert!(config_change("effects", "other", &json!(false)).is_err());
+    }
+
+    #[test]
+    fn accessibility_is_off_until_switched_on() {
+        let all = accessibility_json(&toml::Table::new());
+        assert!(all.as_object().unwrap().iter().all(|(k, v)| if k.ends_with("_delay") { *v == 300 } else { *v == false }));
+        assert_eq!(accessibility_json(&"[accessibility]\nsticky_keys = true\nslow_delay = 500".parse().unwrap())["slow_delay"], 500);
+        for key in all.as_object().unwrap().keys() {
+            let value = if key.ends_with("_delay") { json!(200.0) } else { json!(true) };
+            assert!(config_change("accessibility", key, &value).is_ok(), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_magnifier_is_off_at_200_percent() {
+        assert_eq!(zoom_json(&toml::Table::new()), json!({"enabled": false, "percent": 200}));
+        assert_eq!(zoom_json(&"[zoom]\nenabled = true\npercent = 350".parse().unwrap()), json!({"enabled": true, "percent": 350}));
+        assert_eq!(config_change("zoom", "percent", &json!(300.0)).unwrap(), json!({"zoom": {"percent": 300}}));
+        assert!(config_change("zoom", "enabled", &json!(true)).is_ok());
+    }
+
+    #[test]
+    fn the_installed_input_methods_are_offered() {
+        let page = input_method_json(Some(InputMethod::Ibus), |m| m == InputMethod::Ibus, |_| true);
+        assert_eq!((page["use"].as_str(), page["settings"].as_str()), (Some("ibus"), Some("ibus-setup")));
+        assert_eq!(page["options"].as_array().unwrap().len(), 2);
+        let gone = input_method_json(Some(InputMethod::Fcitx5), |_| false, |_| true);
+        assert_eq!((gone["use"].as_str(), gone["any"].as_bool(), gone["settings"].as_str()), (Some("none"), Some(false), Some("")));
+    }
 
     /// #AOS-15: 50 is the device's own speed, and is no key in the file.
     #[test]

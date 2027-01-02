@@ -98,14 +98,21 @@ vi.mock(`@/components/issue-title-field`, () => ({
 vi.mock(`@/components/pr-graph-badge`, () => ({ PrGraphBadge: () => null }))
 // EXP-1284: the Chats row reads the synced chat shapes.
 vi.mock(`@/components/chat/issue-chats-row`, () => ({ IssueChatsRow: () => null }))
+const uploads = vi.hoisted(() => ({ upload: vi.fn(), toast: vi.fn() }))
 vi.mock(`@/lib/storage/issue-image-upload`, () => ({
-  uploadIssueAttachment: vi.fn(),
+  uploadIssueAttachment: uploads.upload,
+}))
+vi.mock(`@/lib/action-error`, async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  failedAction: uploads.toast,
 }))
 vi.mock(`@/lib/storage/media-upload`, () => ({
   mediaPlayabilityHint: () => null,
   prepareMediaUpload: vi.fn(),
   uploadIssueMediaFile: vi.fn(),
 }))
+
+const picker = vi.hoisted(() => ({ files: null as null | ((files: File[]) => Promise<void>) }))
 
 // A stand-in for the TipTap editor with the one contract this view uses: it
 // is NOT re-seeded from its `markdown` prop (the real one is not either) —
@@ -117,15 +124,18 @@ vi.mock(`@/components/issue-editor/markdown-editor`, () => ({
       markdown,
       onChange,
       onBlur,
+      imageUpload,
     }: {
       markdown: string
       onChange?: (next: string) => void
       onBlur?: () => void
+      imageUpload?: { onFiles: (files: File[]) => Promise<void> }
     },
     ref: React.Ref<unknown>
   ) {
     const [value, setValue] = React.useState(markdown)
     const valueRef = React.useRef(markdown)
+    picker.files = imageUpload?.onFiles ?? null
     const write = (next: string) => {
       valueRef.current = next
       setValue(next)
@@ -134,7 +144,7 @@ vi.mock(`@/components/issue-editor/markdown-editor`, () => ({
     React.useImperativeHandle(ref, () => ({
       getMarkdown: () => valueRef.current,
       setMarkdown: (next: string) => write(next),
-      insertImage: vi.fn(),
+      insertImage: ({ alt, src }: { alt: string; src: string }) => write(`${valueRef.current}![${alt}](${src})`),
       insertMedia: vi.fn(),
     }))
     return (
@@ -269,6 +279,48 @@ describe(`IssueDetailView description`, () => {
     view.show(makeIssue(`i7`, `other issue`))
     view.show(makeIssue(`i6`, `old text`))
     expect(editor().value).toBe(`old text`)
+  })
+})
+
+// #EXP-3045: several pictures, one fails.
+describe(`IssueDetailView uploads`, () => {
+  const png = (name: string) => new File([`x`], name, { type: `image/png` })
+  const down = new Set<string>()
+  beforeEach(() => {
+    updateMutate.mockClear()
+    uploads.toast.mockReset()
+    down.clear()
+    down.add(`a.png`)
+    uploads.upload.mockReset()
+    uploads.upload.mockImplementation(async (_issue: string, file: File) => {
+      if (down.has(file.name)) throw new Error(`No room`)
+      return { url: `/api/attachments/${file.name}` }
+    })
+  })
+  const retry = () => (uploads.toast.mock.calls.at(-1)![3] as { retry: () => void }).retry
+
+  it(`the others land in the text, Retry uploads the failed one`, async () => {
+    renderDetail(makeIssue(`u1`, ``))
+    await act(async () => picker.files!([png(`a.png`), png(`b.png`)]))
+    expect(editor().value).toBe(`![b.png](/api/attachments/b.png)`)
+    expect(uploads.toast.mock.calls).toMatchObject([[`upload`, `a.png`, expect.any(Error), { duration: Infinity }]])
+    down.clear()
+    await act(async () => retry()())
+    expect(uploads.upload).toHaveBeenCalledTimes(3)
+    expect(editor().value).toContain(`![a.png](/api/attachments/a.png)`)
+  })
+
+  it(`Retry after moving to another issue never writes into that one`, async () => {
+    const view = renderDetail(makeIssue(`u2`, ``))
+    await act(async () => picker.files!([png(`a.png`)]))
+    const again = retry()
+    view.show(makeIssue(`u3`, `other issue`))
+    down.clear()
+    updateMutate.mockClear()
+    await act(async () => again())
+    expect(uploads.upload).toHaveBeenLastCalledWith(`u2`, expect.any(File))
+    expect(editor().value).toBe(`other issue`)
+    expect(updateMutate).not.toHaveBeenCalled()
   })
 })
 

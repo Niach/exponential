@@ -196,5 +196,8 @@ mod tests {
         let sync = start(&dir.0.join("sync-cli.sqlite"), &told);
         assert!(!sync.closed() && !told.load(Ordering::SeqCst));
         sync.stop();
+        // Nobody holds it any more.
+        assert!(sync.manager.store("a").is_none());
+        std::fs::remove_file(dir.0.join("sync-cli.sqlite")).unwrap();
     }
 }

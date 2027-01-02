@@ -18,6 +18,7 @@ use backend_arc::here::Here;
 use backend_arc::kind::{disconnected, pair_new, AddArgs, ArcKind, Settings};
 use backend_arc::link::{ComputerSignIn, SignIn, FILE};
 use backend_arc::pair::Progress;
+use backend_arc::sign_in::{AgentSignIn, Attempt, Why};
 use backend_arc::worker::{self, Disconnected, WorkerConfig};
 use device_registry::Answer;
 use enet_core::{EndpointId, NetConfig};
@@ -129,6 +130,10 @@ impl Computer {
     }
 
     fn signing_in(dir: &Path, settings: &Settings, sign_in: Arc<dyn SignIn>) -> Computer {
+        Self::with_agents(dir, settings, sign_in, None)
+    }
+
+    fn with_agents(dir: &Path, settings: &Settings, sign_in: Arc<dyn SignIn>, agent_sign_in: Option<Arc<dyn AgentSignIn>>) -> Computer {
         // A port that is free now: the phone must know where to call.
         let addr = UdpSocket::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
         let cfg = WorkerConfig {
@@ -141,6 +146,7 @@ impl Computer {
             net: NetConfig { bind_addr: Some(addr), ..NetConfig::local_only() },
             genui: None,
             sign_in,
+            agent_sign_in,
             disconnected: {
                 let (dir, device) = (dir.to_path_buf(), settings.device.clone());
                 Disconnected(Arc::new(move || disconnected(&dir, &device)))
@@ -382,6 +388,60 @@ async fn a_stop_waits_for_the_sign_in_to_break_off() {
     tokio::task::block_in_place(|| drop(up));
     assert!(ended.load(Ordering::SeqCst), "the worker ended before the sign-in did");
     assert!(emails(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Claude's sign-in, played: its page wants the code "right".
+struct Claude;
+
+impl AgentSignIn for Claude {
+    fn has(&self, _machine_dir: &Path, _agent: coding::CodingAgent, _account: &str) -> bool {
+        false
+    }
+
+    fn run(&self, attempt: Attempt<'_>) -> Result<(), Why> {
+        assert_eq!(attempt.agent, coding::CodingAgent::Claude);
+        (attempt.page)("https://claude.ai/oauth/authorize?state=x".into(), None);
+        let code = attempt.codes.recv_timeout(WAIT).map_err(|_| Why::Failed)?;
+        match code == "right" && (attempt.may)() {
+            true => Ok(()),
+            false => Err(Why::Refused),
+        }
+    }
+}
+
+/// A phone signs Claude in over the link (amendments 40); the other phone's
+/// code for the same id is nobody's. The rest is `src/sign_in.rs`'s tests.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_phone_signs_claude_in_over_the_link() {
+    let dir = std::env::temp_dir().join(format!("arc-agent-sign-in-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (instance, _server) = serve();
+    let mut phone = Phone::new(0x51, 0x5e, NetConfig::local_only(), &[]).await;
+    let mut other = Phone::new(0x53, 0x5e, NetConfig::local_only(), &[]).await;
+    let (computer, _, settings) = scan(&dir, &mut phone, &other).await;
+    let sign_in = ComputerSignIn { machine_dir: dir.clone(), instance, signed_in: None };
+    let up = Computer::with_agents(&dir, &settings, Arc::new(sign_in), Some(Arc::new(Claude)));
+    phone.meet(computer, up.addr);
+    other.meet(computer, up.addr);
+
+    let info = |state: &str, url: Option<&str>, reason: Option<&str>| ("a1".to_string(), state.to_string(), url.map(String::from), None, reason.map(String::from));
+    let page = info("page", Some("https://claude.ai/oauth/authorize?state=x"), None);
+    let start = || Command::AgentSignIn { id: "a1".into(), who: "claude".into(), account: None };
+    while !phone.say(computer, start()).await {}
+    while phone.told_of_an_agent().await != page {}
+
+    let code = |code: &str| Command::AgentSignInCode { id: "a1".into(), code: code.into() };
+    while !other.say(computer, code("right")).await {}
+    assert_eq!(other.told_of_an_agent().await, info("failed", None, Some("unknown")));
+
+    assert!(phone.say(computer, start()).await, "back from the browser");
+    assert_eq!(phone.told_of_an_agent().await, page);
+    assert!(phone.say(computer, code("right")).await);
+    assert_eq!(phone.told_of_an_agent().await, info("checking", None, None));
+    assert_eq!(phone.told_of_an_agent().await, info("done", None, None));
+    tokio::task::block_in_place(|| drop(up));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

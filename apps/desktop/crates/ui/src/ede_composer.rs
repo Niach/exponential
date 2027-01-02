@@ -187,6 +187,8 @@ struct Staged {
     name: String,
     mime: String,
     bytes: std::sync::Arc<Vec<u8>>,
+    /// The team it is uploaded into and its id there, once it is.
+    uploaded: Option<(String, String)>,
     /// A picture's tile: a `data:` PNG of at most [`THUMB_PX`] square.
     thumb: Option<String>,
 }
@@ -204,6 +206,15 @@ impl Staged {
             "slots": {"leading": lead},
             "on": {"remove": {"event": {"name": "unattach", "context": {"key": self.key}}}},
         })
+    }
+}
+
+/// The staged bytes as an upload reads them, never copied.
+struct FileBytes(std::sync::Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for FileBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -363,7 +374,7 @@ fn admit(loaded: Vec<Loaded>, staged: &mut Vec<Staged>, next: &mut u64, refused:
             continue;
         }
         *next += 1;
-        staged.push(Staged { key: *next, name: file.name, mime: file.mime, bytes: std::sync::Arc::new(file.bytes), thumb: file.thumb });
+        staged.push(Staged { key: *next, name: file.name, mime: file.mime, bytes: std::sync::Arc::new(file.bytes), uploaded: None, thumb: file.thumb });
     }
 }
 
@@ -1084,7 +1095,7 @@ impl ComposerPage {
     /// `create_issue`: the issue (title, the text as its description, the
     /// picks); the draft goes, the composer closes, the issue opens.
     fn create_issue(&self, cx: &mut App) -> Result<(), String> {
-        let (input, board_team) = {
+        let (mut input, board_team) = {
             let mut composer = self.state.borrow_mut();
             let title = composer.title.trim().to_string();
             let Some(board_id) = composer.board_id(cx).filter(|_| !title.is_empty()) else {
@@ -1112,22 +1123,50 @@ impl ComposerPage {
         let (state, changed, go) = (self.state.clone(), self.changed.clone(), self.go.clone());
         let board_id = input.board_id.clone();
         cx.spawn(async move |cx| {
-            // The issue, then its files as Files rows (the app's composer
-            // uploads them after the create; a failed one is logged).
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let output = api::issues::issues_create(&trpc, &input)?;
-                    if let Some(transport) = transport {
-                        for file in &files {
-                            if let Err(e) = transport.upload_as_file(&output.issue.id, &file.name, &file.mime, &file.bytes) {
-                                log::warn!("[ede-composer] file upload failed: {e}");
-                            }
-                        }
+            // The files first, each of them (they are the issue's Files): one
+            // that fails leaves nothing created, and the next Create sends the rest.
+            if let (Some(team), false) = (board_team.clone(), files.is_empty()) {
+                let jobs = files
+                    .iter()
+                    .map(|file| api::attachment_upload::UploadJob {
+                        key: file.key,
+                        uploaded_id: file.uploaded.as_ref().filter(|(at, _)| *at == team).map(|(_, id)| id.clone()),
+                        uploaded_name: None,
+                        filename: file.name.clone(),
+                        content_type: file.mime.clone(),
+                        bytes: FileBytes(file.bytes.clone()),
+                    })
+                    .collect();
+                let to = team.clone();
+                let (landed, failed) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        api::attachment_upload::upload_every(jobs, |name, mime, bytes| match &transport {
+                            Some(transport) => transport.upload_team_session_file(&to, name, mime, bytes),
+                            None => Err(anyhow::anyhow!("Not signed in.")),
+                        })
+                    })
+                    .await;
+                for file in &mut state.borrow_mut().files {
+                    if let Some((_, id, _)) = landed.iter().find(|(key, _, _)| *key == file.key) {
+                        file.uploaded = Some((team.clone(), id.clone()));
                     }
-                    Ok::<_, api::ApiError>(output)
-                })
-                .await;
+                }
+                if !failed.is_empty() {
+                    let _ = cx.update(|cx| {
+                        {
+                            let mut composer = state.borrow_mut();
+                            composer.busy = false;
+                            composer.seed += 1;
+                        }
+                        crate::toast::show_in_active_window(crate::action_error::failed_uploads_named(&failed, cx), cx);
+                        changed(cx);
+                    });
+                    return;
+                }
+                input.attachment_ids = Some(landed.into_iter().map(|(_, id, _)| id).collect());
+            }
+            let result = cx.background_executor().spawn(async move { api::issues::issues_create(&trpc, &input) }).await;
             let _ = cx.update(|cx| {
                 state.borrow_mut().busy = false;
                 match result {

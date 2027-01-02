@@ -45,6 +45,12 @@ pub struct Config {
     pub hot_corners: HotCorners,
     /// `[effects]` (#AOS-32): motion and window shadows, both on by default.
     pub effects: Effects,
+    /// `[accessibility]` (#AOS-15): all off by default.
+    pub accessibility: Accessibility,
+    /// `[input_method]` (#AOS-15): none by default.
+    pub input_method: InputMethodChoice,
+    /// `[zoom]` (#AOS-28): the monitor under the pointer enlarged.
+    pub zoom: Zoom,
     /// `[secrets]` (#EDE-316): the secret manager, off by default.
     pub secrets: Secrets,
     /// `[mouse]` (#AOS-15): every pointer that is no touchpad.
@@ -137,6 +143,71 @@ impl Default for Effects {
     }
 }
 
+/// `[accessibility]` (#AOS-15), applied on a config reload: the keys and
+/// the pointer here ([`crate::typing_aids`]); how things look is the
+/// shell's and the theme bridge's.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Accessibility {
+    pub high_contrast: bool,
+    pub large_text: bool,
+    pub sticky_keys: bool,
+    pub slow_keys: bool,
+    /// Milliseconds, as [`Self::bounce_delay`].
+    pub slow_delay: u32,
+    pub bounce_keys: bool,
+    pub bounce_delay: u32,
+    /// The number pad moves the pointer while Num Lock is off.
+    pub mouse_keys: bool,
+}
+
+impl Default for Accessibility {
+    fn default() -> Self {
+        Self { high_contrast: false, large_text: false, sticky_keys: false, slow_keys: false, slow_delay: 300, bounce_keys: false, bounce_delay: 300, mouse_keys: false }
+    }
+}
+
+impl Accessibility {
+    /// An aid changes which keys there are.
+    pub(crate) fn types(&self) -> bool {
+        self.sticky_keys || self.slow_keys || self.bounce_keys
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        self.types() || self.mouse_keys
+    }
+}
+
+/// `[input_method]` (#AOS-15), applied on a config reload.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InputMethodChoice {
+    /// `"ibus"` or `"fcitx5"` ([`crate::input_method_run`]).
+    pub r#use: Option<ede_protocol::input_method::InputMethod>,
+}
+
+/// `[zoom]` (#AOS-28), applied at the start and when a reload changed it;
+/// Super+Alt+8, + and - change it too, and the shell writes that down.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Zoom {
+    pub enabled: bool,
+    /// How large, in percent: 100 to 1000.
+    pub percent: u32,
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self { enabled: false, percent: 200 }
+    }
+}
+
+impl Zoom {
+    pub fn factor(&self) -> f64 {
+        (self.percent as f64 / 100.0).clamp(1.0, crate::zoom::MAX)
+    }
+}
+
 /// `[session]` (#EDE-172). Read at the compositor's start only.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -218,6 +289,12 @@ pub struct OutputSettings {
     /// #EDE-318: the taskbar's output, where the pointer starts and windows
     /// without a home open; at most one entry says so.
     pub primary: bool,
+    /// #AOS-22: `false` = switched off while another screen is on
+    /// ([`crate::outputs_off`]).
+    pub enabled: Option<bool>,
+    /// #AOS-15: the ICC file whose calibration the screen shows
+    /// ([`crate::gamma`]).
+    pub color_profile: Option<String>,
 }
 
 impl OutputSettings {
@@ -454,6 +531,9 @@ impl Default for Config {
             display: Display::default(),
             hot_corners: HotCorners::default(),
             effects: Effects::default(),
+            accessibility: Accessibility::default(),
+            input_method: InputMethodChoice::default(),
+            zoom: Zoom::default(),
             secrets: Secrets::default(),
             mouse: Mouse::default(),
             touchpad: Touchpad::default(),
@@ -775,6 +855,14 @@ mod tests {
         assert_eq!((on.session.helpers(), on.control.consent(), said.len()), (Helpers::Compositor, true, 0), "the person may turn them on over root's off");
         assert!(Config::parse("[session]\nhelpers = \"systemd\"\n").is_err());
         assert!(Policy::parse("[control]\nconsent = \"no\"\n").is_err());
+    }
+
+    #[test]
+    fn the_input_method_is_one_of_two_or_none() {
+        use ede_protocol::input_method::InputMethod;
+        assert_eq!(Config::default().input_method.r#use, None);
+        assert_eq!(Config::parse("[input_method]\nuse = \"fcitx5\"\n").unwrap().input_method.r#use, Some(InputMethod::Fcitx5));
+        assert!(Config::parse("[input_method]\nuse = \"xim\"\n").is_err());
     }
 
     /// #AOS-15: an unset key is the device's own; a value out of range is no value.

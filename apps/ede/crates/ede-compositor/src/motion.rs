@@ -197,6 +197,11 @@ type Curve = (f64, f64, f64, f64);
 const STANDARD: Curve = (0.2, 0.0, 0.2, 1.0);
 const LEAVE: Curve = (0.4, 0.0, 1.0, 1.0);
 
+/// [`STANDARD`] at `t` (0..=1).
+pub(crate) fn standard(t: f64) -> f64 {
+    ease(STANDARD, t)
+}
+
 /// CSS' `cubic-bezier` at `t`.
 fn ease((x1, y1, x2, y2): Curve, t: f64) -> f64 {
     let bezier = |a: f64, b: f64, s: f64| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);

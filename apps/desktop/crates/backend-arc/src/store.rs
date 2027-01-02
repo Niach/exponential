@@ -14,6 +14,7 @@
 //! | `agent.json` | the agent's CLI, login and model (`arcd agent use`) |
 //! | `answers.json` | who answers: Exponential, Claude or Codex (#ARC-63) |
 //! | `arc-apps.json` | which apps are in each ARC's own list ([`crate::app_lists`]) |
+//! | `pictures.json` | whether screens from a chat load pictures ([`crate::pictures`]) |
 //! | `scanned.json` | the phone that just scanned, for the worker ([`crate::link`]), 0600 |
 //! | `voices/` | the user's voices (#ARC-19, `arc_voice::Store`) |
 
@@ -131,6 +132,11 @@ impl Store {
     /// The ARCs' app lists ([`crate::app_lists`]).
     pub(crate) fn save_app_lists(&self, lists: &[u8]) -> std::io::Result<()> {
         self.write(crate::app_lists::FILE, lists, false)
+    }
+
+    /// Whether screens from a chat load pictures ([`crate::pictures`]).
+    pub(crate) fn save_pictures(&self, choice: &serde_json::Value) -> std::io::Result<()> {
+        self.write(crate::pictures::FILE, &serde_json::to_vec(choice)?, false)
     }
 
     /// The proven scan the worker takes away ([`crate::link`]).

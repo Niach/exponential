@@ -894,7 +894,7 @@ impl SteerSessionView {
                         crate::action_error::failed_action_with_retry(
                             "upload",
                             "the attachment",
-                            None,
+                            Some(error),
                             move |window, cx| {
                                 let _ = viewer.update(cx, |this, cx| this.send(window, cx));
                             },

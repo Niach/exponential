@@ -130,6 +130,8 @@ public actor TreeKeyHolder {
     private var resignQueue: [String: (epoch: UInt32, readers: [InstallEntry])] = [:]
     /// The readers of inline seals not adopted yet, by their tree public key.
     private var unsignedSeals: [String: [InstallEntry]] = [:]
+    /// The install key a new chat's key (by its public key) was made under.
+    private var sealedUnder: [String: Data] = [:]
     /// `root\nepoch` signed again (or refused): never asked twice.
     private var resigned: Set<String> = []
     /// Roots signed again per pass at most.
@@ -222,6 +224,7 @@ public actor TreeKeyHolder {
         left.removeAll()
         resignQueue.removeAll()
         unsignedSeals.removeAll()
+        sealedUnder.removeAll()
         resigned.removeAll()
         cachedKey = nil
         ring.removeAll()
@@ -256,11 +259,18 @@ public actor TreeKeyHolder {
         ring.keys(rootId: rootId)
     }
 
+    /// The newest epoch kept for `rootId`, locked or not.
+    public nonisolated func highestEpoch(rootId: String) -> UInt32? {
+        ring.highestEpoch(rootId: rootId)
+    }
+
     @discardableResult
     func fetch(accountId: String, installId: String, rootIds: [String]?) async -> Bool {
         guard let secret = installKey()?.secret else { return false }
         do {
             let held = try await keys.mine(accountId: accountId, installId: installId, rootIds: rootIds)
+            // This install's key changed meanwhile: the wraps are the old one's.
+            guard installKey()?.secret == secret else { return false }
             var entries: [(rootId: String, epoch: UInt32, secret: Data)] = []
             for wrap in held where !ring.holds(rootId: wrap.rootId, epoch: wrap.epoch) {
                 if let trust {
@@ -281,7 +291,9 @@ public actor TreeKeyHolder {
             // Decision (c): a key held before the pin store knew it stays, `legacy`.
             let before = held.filter { wrap in ring.holds(rootId: wrap.rootId, epoch: wrap.epoch) }.map { ($0.rootId, $0.epoch) }
             if !before.isEmpty { await trust?.recordLegacy(accountId: accountId, held: before) }
-            ring.add(entries)
+            // Once more: the key may have changed while these were checked.
+            guard installKey()?.secret == secret else { return false }
+            ring.add(entries, accountId: accountId)
             // #EXP-1950 (c): a root whose newest wrap here is unsigned (an
             // older build made it) is signed again, own wrap at least.
             var newest: [String: HeldTreeKey] = [:]
@@ -314,7 +326,7 @@ public actor TreeKeyHolder {
         if !missing.isEmpty { _ = await fetch(accountId: accountId, installId: installId, rootIds: missing) }
         var rotated = 0
         for root in due {
-            let held = ring.keys(rootId: root.rootId)
+            let held = ring.usable(rootId: root.rootId)
             let mark = "\(root.rootId)\n\(root.epoch)"
             guard let epoch = strandedRotationEpoch(
                 flagged: root.epoch, current: max(root.epoch, held.keys.max() ?? 0),
@@ -337,7 +349,7 @@ public actor TreeKeyHolder {
             }
             switch rotationAfter(failure) {
             case .adopt:
-                ring.add([(root.rootId, epoch, key.secret)])
+                ring.add([(root.rootId, epoch, key.secret)], accountId: accountId, late: installKey()?.secret != own.secret)
                 await trust?.record(accountId: accountId, rootId: root.rootId, epoch: epoch, record: .verified)
                 rotated += 1
                 logger.info("Rotated the tree key of \(root.rootId, privacy: .public) to epoch \(epoch)")
@@ -357,7 +369,7 @@ public actor TreeKeyHolder {
             let pending = try await keys.pending(accountId: accountId, installId: installId)
             var wraps: [PendingTreeKeyWrap] = []
             for pair in pending {
-                guard let secret = ring.keys(rootId: pair.rootId)[pair.epoch] else { continue }
+                guard let secret = ring.usable(rootId: pair.rootId)[pair.epoch] else { continue }
                 // R4: never for a target that asked and is not approved, or whose key is not the pinned one.
                 if let trust {
                     let verdict = await trust.target(
@@ -426,17 +438,20 @@ public actor TreeKeyHolder {
             throw SealRefusal()
         }
         let key = crypto.generateTreeKey()
+        let made = installKey()?.secret
         // Its root id is unknown until the server answers: unsigned now,
         // signed again for the same readers once adopted.
         let readers = await allowed(accountId: accountId, try await readers(accountId: accountId, installId: install, teamId: teamId, deviceIds: deviceIds, shared: shared))
         let wraps = try readers.map { TreeKeyWrap(installId: $0.installId, wrapped: try crypto.wrap(installPublic: $0.x25519Public, treeSecret: key.secret)) }
         unsignedSeals[key.publicKey] = readers
+        sealedUnder[key.publicKey] = made
         return (NewChatSeal(installId: install, publicKey: key.publicKey, epoch: 1, wraps: wraps), key)
     }
 
     /// The server created `rootId` with the key from `newChatSeal`.
     public func adopt(rootId: String, key: GeneratedTreeKey, epoch: UInt32 = 1, accountId: String? = nil) async {
-        ring.add([(rootId, epoch, key.secret)])
+        let made = sealedUnder.removeValue(forKey: key.publicKey)
+        ring.add([(rootId, epoch, key.secret)], accountId: accountId, late: made != nil && made != installKey()?.secret)
         // It made the key itself: verified (install-trust.json `newRoot.makerRecord`).
         if let accountId { await trust?.record(accountId: accountId, rootId: rootId, epoch: epoch, record: .verified) }
         if let readers = unsignedSeals.removeValue(forKey: key.publicKey) {
@@ -479,7 +494,7 @@ public actor TreeKeyHolder {
         for root in batch {
             guard let entry = resignQueue[root] else { continue }
             let mark = "\(root)\n\(entry.epoch)"
-            guard let secret = ring.keys(rootId: root)[entry.epoch], let treePublic = TreePublicKeys.of(secret: secret) else {
+            guard let secret = ring.usable(rootId: root)[entry.epoch], let treePublic = TreePublicKeys.of(secret: secret) else {
                 resignQueue[root] = nil
                 continue
             }
@@ -585,6 +600,7 @@ public actor TreeKeyHolder {
         let joined = await makesKeys(accountId: accountId, installId: install)
         guard keyMakerStep(joined: joined, write: .firstKey) == .make else { return .failed(.notReader) }
         let key = crypto.generateTreeKey()
+        let made = installKey()?.secret
         let wraps: [TreeKeyWrap]
         do {
             let readers = await allowed(accountId: accountId, try await readers(
@@ -608,7 +624,7 @@ public actor TreeKeyHolder {
             if isKeyMakerRefusal(body?.message) { return .failed(.notReader) }
             return .failed(createFailure(code: body?.code, message: body?.message))
         }
-        ring.add([(rootId, 1, key.secret)])
+        ring.add([(rootId, 1, key.secret)], accountId: accountId, late: installKey()?.secret != made)
         await trust?.record(accountId: accountId, rootId: rootId, epoch: 1, record: .verified)
         return .keyed(TreeSealKey(publicKey: key.publicKey, epoch: 1))
     }
@@ -679,8 +695,12 @@ public actor TreeKeyHolder {
     /// held secret of that epoch, or one a pinned install vouched for;
     /// release 1 seals an unvouched key and records it, never a refused one.
     public func sealAllowed(accountId: String, rootId: String, key: TreeSealKey) async -> Bool {
+        if ring.holds(rootId: rootId, epoch: key.epoch), ring.isLocked(rootId: rootId, epoch: key.epoch) {
+            logger.error("Refused to seal to the key of \(rootId, privacy: .public): it is locked here")
+            return false
+        }
         guard let trust else { return true }
-        let verdict = await trust.seal(accountId: accountId, rootId: rootId, key: key, held: ring.keys(rootId: rootId)[key.epoch])
+        let verdict = await trust.seal(accountId: accountId, rootId: rootId, key: key, held: ring.usable(rootId: rootId)[key.epoch])
         if case let .refuse(reason) = verdict {
             logger.error("Refused to seal to the key of \(rootId, privacy: .public) (\(reason.rawValue, privacy: .public))")
             return false
@@ -692,8 +712,8 @@ public actor TreeKeyHolder {
     /// this install's keyring ONLY (one pull when missing); nil = `no_key`.
     /// Release 1 takes any kept key, its record says what it is.
     public func callSecret(accountId: String, rootId: String, epoch: UInt32) async -> Data? {
-        if ring.keys(rootId: rootId)[epoch] == nil { await pull(accountId: accountId, rootId: rootId) }
-        let held = ring.keys(rootId: rootId)[epoch]
+        if !ring.holds(rootId: rootId, epoch: epoch) { await pull(accountId: accountId, rootId: rootId) }
+        let held = ring.usable(rootId: rootId)[epoch]
         guard let trust else { return held }
         return await trust.callKey(accountId: accountId, rootId: rootId, epoch: epoch, held: held)
     }

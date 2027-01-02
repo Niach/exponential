@@ -13,8 +13,10 @@ use arc_proto::sealed::MAX_PIC;
 use image::codecs::{jpeg, png, webp};
 use image::imageops::FilterType;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageFormat, Limits, RgbImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, RgbImage};
 use sha2::{Digest, Sha256};
+
+use crate::memory;
 
 /// The largest file taken.
 pub const MAX_FILE: usize = 10 * 1024 * 1024;
@@ -22,6 +24,36 @@ pub const MAX_FILE: usize = 10 * 1024 * 1024;
 pub const MAX_PIXELS: u64 = 40_000_000;
 /// The most memory its pixels may take.
 const MAX_DECODED: u64 = 4 * MAX_PIXELS;
+
+/// What a host takes ([`crate::Loader::limits`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// The largest file, in bytes.
+    pub file: usize,
+    /// The most pixels of one picture.
+    pub pixels: u64,
+    /// The most memory its pixels may take once it is decoded.
+    pub decoded: u64,
+    /// The most memory all of it may take ([`crate::memory`]), told from the
+    /// header before anything is decoded. `None` = not looked at.
+    pub memory: Option<u64>,
+}
+
+impl Limits {
+    pub const COMPUTER: Limits = Limits {
+        file: MAX_FILE,
+        pixels: MAX_PIXELS,
+        decoded: MAX_DECODED,
+        memory: None,
+    };
+    /// 12 megapixels at four bytes each, and room to work on them.
+    pub const PHONE: Limits = Limits {
+        file: 5 * 1024 * 1024,
+        pixels: 12_000_000,
+        decoded: 48_000_000,
+        memory: Some(88_000_000),
+    };
+}
 /// What a prepared file should have at most ([`MAX_PIC`] is the limit).
 const AIM: usize = 25 * 1024;
 /// The JPEG qualities tried until the file is small enough: these for
@@ -55,18 +87,23 @@ impl std::error::Error for NoPicture {}
 /// `bytes` upright, cropped to fill `w` x `h`, over `background` where it is
 /// transparent.
 pub fn prepare(bytes: &[u8], w: u32, h: u32, background: [u8; 3]) -> Result<Prepared, NoPicture> {
+    prepare_within(&Limits::COMPUTER, bytes, w, h, background)
+}
+
+/// [`prepare`] with a host's own limits.
+pub fn prepare_within(limits: &Limits, bytes: &[u8], w: u32, h: u32, background: [u8; 3]) -> Result<Prepared, NoPicture> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     // A decoder that panics on a crafted file must not take its thread along.
-    std::panic::catch_unwind(|| fit(bytes, w, h, background)).unwrap_or(Err(NoPicture))
+    std::panic::catch_unwind(|| fit(limits, bytes, w, h, background)).unwrap_or(Err(NoPicture))
 }
 
-fn fit(bytes: &[u8], w: u32, h: u32, background: [u8; 3]) -> Result<Prepared, NoPicture> {
+fn fit(limits: &Limits, bytes: &[u8], w: u32, h: u32, background: [u8; 3]) -> Result<Prepared, NoPicture> {
     let edge = 1..=eui_micro::picture::MAX_EDGE as u32;
-    if bytes.len() > MAX_FILE || !edge.contains(&w) || !edge.contains(&h) {
+    if bytes.len() > limits.file || !edge.contains(&w) || !edge.contains(&h) {
         return Err(NoPicture);
     }
-    let (picture, orientation) = decode(bytes)?;
+    let (picture, orientation) = decode(limits, bytes)?;
     let picture = flat(picture, background);
     // Cropped and scaled as it lies in the file, then turned: that way only
     // the small one exists twice.
@@ -89,23 +126,35 @@ fn fit(bytes: &[u8], w: u32, h: u32, background: [u8; 3]) -> Result<Prepared, No
     })
 }
 
-fn decode(bytes: &[u8]) -> Result<(DynamicImage, Orientation), NoPicture> {
-    let mut limits = Limits::no_limits();
-    limits.max_alloc = Some(MAX_DECODED);
+fn decode(ours: &Limits, bytes: &[u8]) -> Result<(DynamicImage, Orientation), NoPicture> {
+    let mut limits = image::Limits::no_limits();
+    limits.max_alloc = Some(ours.memory.map_or(ours.decoded, |_| memory::EXTRA));
     let input = Cursor::new(bytes);
-    match image::guess_format(bytes) {
-        Ok(ImageFormat::Png) => read(png::PngDecoder::with_limits(input, limits.clone()), limits),
-        Ok(ImageFormat::Jpeg) => read(jpeg::JpegDecoder::new(input), limits),
-        Ok(ImageFormat::WebP) => read(webp::WebPDecoder::new(input), limits),
+    let format = image::guess_format(bytes).map_err(|_| NoPicture)?;
+    match format {
+        ImageFormat::Png => read(ours, bytes, format, png::PngDecoder::with_limits(input, limits.clone()), limits),
+        ImageFormat::Jpeg => read(ours, bytes, format, jpeg::JpegDecoder::new(input), limits),
+        ImageFormat::WebP => read(ours, bytes, format, webp::WebPDecoder::new(input), limits),
         _ => Err(NoPicture),
     }
 }
 
-fn read<D: ImageDecoder>(decoder: image::ImageResult<D>, limits: Limits) -> Result<(DynamicImage, Orientation), NoPicture> {
+fn read<D: ImageDecoder>(
+    ours: &Limits,
+    bytes: &[u8],
+    format: ImageFormat,
+    decoder: image::ImageResult<D>,
+    limits: image::Limits,
+) -> Result<(DynamicImage, Orientation), NoPicture> {
     let mut decoder = decoder.map_err(|_| NoPicture)?;
     let (w, h) = decoder.dimensions();
-    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS || decoder.total_bytes() > MAX_DECODED {
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > ours.pixels || decoder.total_bytes() > ours.decoded {
         return Err(NoPicture);
+    }
+    if let Some(most) = ours.memory {
+        if memory::needs(bytes, format, (w, h), decoder.color_type()).is_none_or(|needs| needs > most) {
+            return Err(NoPicture);
+        }
     }
     decoder.set_limits(limits).map_err(|_| NoPicture)?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);

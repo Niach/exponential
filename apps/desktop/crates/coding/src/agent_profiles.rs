@@ -193,6 +193,40 @@ pub fn staging_dir(data_dir: &Path, agent: CodingAgent) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Held while a finished sign-in of `agent` is stored: every program of this
+/// machine that signs in (the app, the service, a backend's worker) takes its
+/// turn. A holder that died is taken over at once.
+pub fn store_lock(data_dir: &Path, agent: CodingAgent) -> Result<crate::lockfile::LockGuard, String> {
+    store_lock_for(data_dir, agent, STORE_WAIT)
+}
+
+/// One sign-in asks every login of the agent who it is before it is stored.
+const STORE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn store_lock_for(data_dir: &Path, agent: CodingAgent, wait: std::time::Duration) -> Result<crate::lockfile::LockGuard, String> {
+    use crate::lockfile::{acquire_held, LockError, LockOptions};
+    use std::time::{Duration, Instant};
+    const ONCE: LockOptions = LockOptions {
+        stale: Duration::from_secs(30),
+        update: Duration::from_secs(5),
+        attempts: 1,
+        backoff: Duration::ZERO,
+        jitter: Duration::ZERO,
+    };
+    let root = agent_root(data_dir, agent);
+    create_private_dir(&root).map_err(|err| format!("Could not store the sign-in: {err}"))?;
+    let path = root.join(".sign-in.lock");
+    let end = Instant::now() + wait;
+    loop {
+        match acquire_held(&path, ONCE, &|| true) {
+            Err(LockError::Contended) if Instant::now() < end => std::thread::sleep(Duration::from_millis(100)),
+            Err(LockError::Contended) => return Err("Another sign-in is being stored on this machine. Please try again.".into()),
+            Err(LockError::Io(err)) => return Err(format!("Could not store the sign-in: {err}")),
+            Ok(guard) => return Ok(guard),
+        }
+    }
+}
+
 /// Index `staging` as a NEW profile: the dir is renamed into place under a
 /// fresh id (the credential the CLI wrote there moves with it).
 pub fn adopt_dir(data_dir: &Path, agent: CodingAgent, staging: &Path) -> io::Result<AgentProfile> {
@@ -571,6 +605,48 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// Not a test: [`one_sign_in_is_stored_at_a_time`] runs it in a program of
+    /// its own, which holds the lock until it is killed.
+    #[test]
+    fn holds_the_store_lock_until_killed() {
+        let Some(dir) = std::env::var_os("EXP_TEST_STORE_LOCK") else { return };
+        let dir = PathBuf::from(dir);
+        let _turn = store_lock(&dir, CodingAgent::Codex).unwrap();
+        std::fs::write(dir.join("held"), "").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn one_sign_in_is_stored_at_a_time() {
+        use std::time::{Duration, Instant};
+        let dir = temp_dir("store-lock");
+        // Two in this program.
+        let turn = store_lock(&dir, CodingAgent::Codex).unwrap();
+        assert!(store_lock_for(&dir, CodingAgent::Codex, Duration::from_millis(300)).is_err());
+        store_lock_for(&dir, CodingAgent::Claude, Duration::ZERO).expect("the other agent's is another one");
+        drop(turn);
+
+        // Another program, which then crashes.
+        let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "agent_profiles::tests::holds_the_store_lock_until_killed", "--nocapture"])
+            .env("EXP_TEST_STORE_LOCK", &dir)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while !dir.join("held").exists() {
+            assert!(Instant::now() < until, "the other program never got it");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(store_lock_for(&dir, CodingAgent::Codex, Duration::from_millis(300)).is_err());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        let crashed = Instant::now();
+        store_lock(&dir, CodingAgent::Codex).expect("free once its holder is gone");
+        assert!(crashed.elapsed() < Duration::from_secs(10), "not only after it went stale");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// #AOS-1: a linked login is known (a launch may name it) but a run on it

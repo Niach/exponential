@@ -85,28 +85,53 @@ const shareField = (form, name) => {
   return typeof value === `string` ? value : ``
 }
 
+// #EXP-3045: a file that could not be kept is named on `/share`; with no
+// cache at all the text rides the search params (lib/share/share-target-fallback.ts)
+// and `lost` says how many files did not make it.
+const SHARE_FIELD_MAX = 2000
+function shareRedirect(params) {
+  const url = new URL(SHARE_PAGE_PATH, self.location.origin)
+  for (const [name, value] of Object.entries(params)) if (value) url.searchParams.set(name, value.slice(0, SHARE_FIELD_MAX))
+  return Response.redirect(url.href, 303)
+}
+
 async function stashShare(request) {
+  let fields = {}
+  // Unread, the share may hold files: `lost` without a number.
+  let shared = null
   try {
     const form = await request.formData()
-    const files = form.getAll(`files`).filter((file) => typeof file !== `string` && file.size > 0)
+    fields = { title: shareField(form, `title`), text: shareField(form, `text`), url: shareField(form, `url`) }
+    shared = form.getAll(`files`).filter((file) => typeof file !== `string` && (file.size > 0 || file.name))
     // Single pending share: a new one replaces whatever was waiting.
     await caches.delete(SHARE_CACHE_NAME)
     const cache = await caches.open(SHARE_CACHE_NAME)
-    await Promise.all(files.map((file, index) => cache.put(shareFileKey(index), new Response(file))))
+    const files = []
+    const missing = []
+    for (const file of shared) {
+      try {
+        if (file.size === 0) throw new Error(`empty file`)
+        await cache.put(shareFileKey(files.length), new Response(file))
+        files.push(file)
+      } catch {
+        missing.push(file.name)
+      }
+    }
     await cache.put(
       SHARE_META_KEY,
       Response.json({
-        title: shareField(form, `title`),
-        text: shareField(form, `text`),
-        url: shareField(form, `url`),
+        ...fields,
         files: files.map(({ name, type, lastModified }) => ({ name, type, lastModified })),
+        missing,
       })
     )
   } catch (error) {
-    // Nothing stashed: `/share` finds no pending share and goes home.
     console.warn(`share target`, error)
+    // A half-written share is none.
+    await caches.delete(SHARE_CACHE_NAME).catch(() => false)
+    return shareRedirect({ ...fields, lost: shared === null ? `files` : shared.length > 0 ? String(shared.length) : `` })
   }
-  return Response.redirect(new URL(SHARE_PAGE_PATH, self.location.origin).href, 303)
+  return shareRedirect({})
 }
 
 self.addEventListener(`install`, (event) => {

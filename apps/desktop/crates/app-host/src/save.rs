@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 pub const TOOL: &str = "save_app";
 /// What a press may do with no agent and no records: genUI's own functions.
 const PRESSES: &[&str] = &["set", "openUrl"];
+/// How the ids of saved apps start.
+const SAVED: &str = "saved-";
 const MAX_NAME: usize = 40;
 
 /// The `save_app` tool, as an MCP server lists it.
@@ -51,14 +53,20 @@ pub fn save(dir: &Path, args: &Value, on_arc: impl Fn(&Value, &Value) -> bool) -
     }
     let (id, path, again) = place(dir, name)?;
     let package = package(&id, name, args, on_arc)?;
-    write(&path, &package).map_err(|e| format!("The app could not be saved: {e}"))?;
+    write(&path, &serde_json::to_vec_pretty(&package).unwrap_or_default()).map_err(|e| format!("The app could not be saved: {e}"))?;
     Ok(format!("{} \"{name}\"{}.", if again { "Replaced the saved app" } else { "Saved the app" }, if package["body"]["screens"][0].get("widget").is_some() { "; it fits the ARC too" } else { "" }))
+}
+
+/// Is `id` one of a saved app? No other package may have it. A name with no
+/// Latin letter or digit leaves only `saved`.
+pub(crate) fn is_saved(id: &str) -> bool {
+    id == SAVED.trim_end_matches('-') || id.starts_with(SAVED)
 }
 
 /// The app's id and file, and whether an app of this name is there already.
 /// Another name with the same id ("Küche", "K-che") gets the next number.
 fn place(dir: &Path, name: &str) -> Result<(String, PathBuf, bool), String> {
-    let base: String = package_id7(&format!("saved-{name}")).chars().take(60).collect();
+    let base: String = package_id7(&format!("{SAVED}{name}")).chars().take(60).collect();
     let base = base.trim_end_matches('-');
     for n in 1..1000 {
         let id = if n == 1 { base.to_string() } else { format!("{base}-{n}") };
@@ -126,12 +134,12 @@ fn refused_press(component: &Value) -> Option<String> {
 }
 
 /// Whole or not at all: the shell reads the folder as it changes.
-fn write(path: &Path, package: &Value) -> std::io::Result<()> {
+pub(crate) fn write(path: &Path, package: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let part = path.with_extension("part");
-    std::fs::write(&part, serde_json::to_vec_pretty(package)?)?;
+    std::fs::write(&part, package)?;
     std::fs::rename(&part, path)
 }
 

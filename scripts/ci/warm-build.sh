@@ -15,6 +15,11 @@
 #   together, so nothing else may build into that target.
 # - The target starts cold above <max GB>.
 # - The command sees the checkout's own git: `.git` is copied with it.
+# - Cargo runs one job per GiB of the step's memory limit, not one per core
+#   (#EXP-3047: 17 to 23 links at once filled 8 GiB and the kernel killed one).
+#   Every desktop-touched test built on mint, 2027-01-02: 8 jobs peak at 6.4 GiB,
+#   16 at 9.0, 32 above 13.5; `ui`'s tests alone are one rustc of 6.2 GiB. A warm
+#   build takes as long with 8 as with 32, a cold one takes longer.
 # - EXP_CI_WARM_WAITED = the seconds this job waited for the lock.
 #
 # Folders: ~/.cache/exp-ci/<name>-warm-target and <name>-warm-src (EXP_CI_WARM_DIR).
@@ -34,6 +39,18 @@ base=${EXP_CI_WARM_DIR:-$HOME/.cache/exp-ci}
 root="$(git rev-parse --show-toplevel)"
 src="$base/$name-warm-src"
 export CARGO_TARGET_DIR="$base/$name-warm-target" CARGO_INCREMENTAL=0
+# The limit the step starts with, so this is read before anything else runs: the
+# runner may raise it once (crates/ci-runner/src/memory.rs) and takes that back
+# when the machine fills up. No limit to read = cargo's own default.
+limit_file=${EXP_CI_MEMORY_MAX_FILE:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)/memory.max}
+limit=$(cat "$limit_file" 2>/dev/null || true)
+if [ -z "${CARGO_BUILD_JOBS:-}" ] && [[ "$limit" =~ ^[0-9]+$ ]]; then
+  jobs=$((limit >> 30)) cores=$(nproc)
+  [ "$jobs" -ge 2 ] || jobs=2
+  [ "$jobs" -le "$cores" ] || jobs=$cores
+  export CARGO_BUILD_JOBS=$jobs
+  echo "$jobs build jobs for $((limit >> 20)) MiB"
+fi
 mkdir -p "$CARGO_TARGET_DIR" "$src"
 exec 9>"$CARGO_TARGET_DIR.lock"
 flock 9

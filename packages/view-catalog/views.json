@@ -10295,6 +10295,150 @@
       }
     },
     {
+      "id": "ede-settings-display",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Display",
+      "blurb": "Display (#EDE-313, #AOS-22, #AOS-23): the screens' arrangement, dragged, then each screen with its switch, resolution, scale and rotation, and Identify, which writes each one's number on it (two sample screens in the golden).",
+      "order": 129,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "display"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-effects",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Effects",
+      "blurb": "Effects (#AOS-15, #AOS-32): animations and window shadows, each counting at once.",
+      "order": 130,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "effects"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-applets",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Applets",
+      "blurb": "Applets (#AOS-15): the icons at the panel's end, each switched on or off and dragged to its place.",
+      "order": 131,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "applets"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-input-method",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Input Method",
+      "blurb": "Input Method (#AOS-15): none, IBus or Fcitx 5, whichever is installed, and its own settings (both installed in the golden).",
+      "order": 132,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "input-method"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-accessibility",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Accessibility",
+      "blurb": "Accessibility (#AOS-15): high contrast, large text and the magnifier, sticky, slow and bounce keys with their times, and the number pad as a pointer.",
+      "order": 133,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "accessibility"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-color",
+      "group": "ede",
+      "title": "Exponential Desktop · System Settings, Color",
+      "blurb": "Color (#AOS-15): each screen with the profile whose calibration it shows, and one added from a file (two sample screens in the golden).",
+      "order": 134,
+      "ede": {
+        "size": "1280x900",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "color"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-expo",
       "group": "ede",
       "title": "Exponential Desktop · Expo",

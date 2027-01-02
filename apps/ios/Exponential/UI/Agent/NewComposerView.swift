@@ -161,6 +161,8 @@ private struct NewComposerPage: View {
         // #EXP-2974: the first content makes the shown default the pick.
         .onChange(of: model?.hasContent) { _, _ in model?.followTab() }
         .onChange(of: model?.draftStamp) { _, _ in model?.persist() }
+        // #EXP-3045: picked files upload as they are picked.
+        .onChange(of: model?.uploadStamp) { _, _ in model?.uploadEagerly() }
         .onChange(of: model?.chat.landedRootId) { _, rootId in
             guard let rootId else { return }
             model?.sent()
@@ -445,31 +447,41 @@ private struct NewComposerPage: View {
             if next.filter != model.teamFilter { model.teamFilter = next.filter }
             return
         }
+        guard !model.creating, !model.chat.sending else { return }
+        // A file only this server has comes along too, or the draft stays here.
+        model.withFiles { move(pick, next: next, model: model) }
+    }
+
+    private func move(_ pick: String, next: (accountId: String, filter: NewComposer.TeamFilter), model: NewComposerModel) {
+        guard !model.creating, !model.chat.sending else { return }
         let text = model.chat.draftText
         let title = model.title
+        let images = model.chat.pendingImages
+        let files = model.chat.pendingFiles
         let tab = model.selected
         let tabName = model.tabs.current?.label
         // The draft moves with it: this server's row goes.
         model.discard()
         onMove(NewComposerMove(
             accountId: next.accountId, filter: next.filter,
-            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title, tabName: tabName
+            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title, tabName: tabName,
+            images: images, files: files
         ))
     }
 
     /// Back (or the swipe): a draft with content stays and says so.
     private func left() {
         guard let model else { return }
-        let result = model.leave()
-        guard result.toast else { return }
         let bus = deps.deepLinkBus
         let reopen = AgentComposerSeed(tab: model.pickedTab)
-        Toaster.shared.info(
-            NewComposer.Copy.draftSaved,
-            action: ToastAction(label: NewComposer.Copy.reopen) {
-                Task { @MainActor in bus.navigateToLaunch(.composer(reopen)) }
-            }
-        )
+        model.leave {
+            Toaster.shared.info(
+                NewComposer.Copy.draftSaved,
+                action: ToastAction(label: NewComposer.Copy.reopen) {
+                    Task { @MainActor in bus.navigateToLaunch(.composer(reopen)) }
+                }
+            )
+        }
     }
 
     @Environment(\.dismiss) private var dismiss

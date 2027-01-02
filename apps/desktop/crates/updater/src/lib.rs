@@ -396,15 +396,19 @@ fn with_retries<T>(mut attempt: impl FnMut() -> Result<T, Attempt>) -> Result<T>
 /// Fetch a small asset as raw bytes (signatures cover bytes, not decoded
 /// text), retrying transient failures.
 pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
-    with_retries(|| {
-        let response = get_once(url, Duration::from_secs(30))?;
-        response
-            .bytes()
-            .map(|bytes| bytes.to_vec())
-            .map_err(|err| Attempt {
-                error: anyhow::anyhow!("GET {url}: read body: {}", transport_cause(&err)),
-                transient: true,
-            })
+    with_retries(|| bytes_once(url))
+}
+
+/// [`fetch_bytes`] in one attempt, for a page with a Try again of its own.
+pub fn fetch_bytes_once(url: &str) -> Result<Vec<u8>> {
+    bytes_once(url).map_err(|attempt| attempt.error)
+}
+
+fn bytes_once(url: &str) -> Result<Vec<u8>, Attempt> {
+    let response = get_once(url, Duration::from_secs(30))?;
+    response.bytes().map(|bytes| bytes.to_vec()).map_err(|err| Attempt {
+        error: anyhow::anyhow!("GET {url}: read body: {}", transport_cause(&err)),
+        transient: true,
     })
 }
 
@@ -548,6 +552,18 @@ pub fn verify_sha256_of(mut content: impl std::io::Read, sums_text: &str, asset_
         bail!("checksum mismatch for {asset_name}: expected {expected}, got {actual}");
     }
     Ok(())
+}
+
+/// Is version `candidate` above `current`? Numeric `major.minor.patch`;
+/// pre-release and build suffixes are ignored.
+pub fn is_newer(candidate: &str, current: &str) -> bool {
+    parse_semver(candidate) > parse_semver(current)
+}
+
+pub fn parse_semver(version: &str) -> (u64, u64, u64) {
+    let core = version.trim().split(['-', '+']).next().unwrap_or(version);
+    let mut parts = core.split('.').map(|part| part.trim().parse::<u64>().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -739,6 +755,19 @@ mod tests {
         let wrong = format!("{}  asset.bin\n", sha256_hex(b"tampered"));
         assert!(verify_sha256(&file, &wrong, "asset.bin").is_err());
         assert!(verify_sha256(&file, "", "asset.bin").is_err());
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(is_newer("0.2.0", "0.1.0"));
+        assert!(is_newer("1.0.0", "0.9.9"));
+        assert!(is_newer("0.10.0", "0.9.9"));
+        assert!(!is_newer("0.1.0", "0.1.0"));
+        assert!(!is_newer("0.8.52", "0.9.0"));
+        assert_eq!(parse_semver("1.2.3-rc.1"), (1, 2, 3));
+        assert_eq!(parse_semver("1.2.3+build.5"), (1, 2, 3));
+        assert_eq!(parse_semver("desktop-v1.2.3"), (0, 0, 0)); // prefix must be stripped first
+        assert_eq!(parse_semver("2.0"), (2, 0, 0));
     }
 
     #[test]

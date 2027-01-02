@@ -43,6 +43,7 @@ pub mod measure;
 pub mod media;
 pub mod motion;
 pub mod paint;
+pub mod picture;
 pub mod runtime;
 pub mod symbol_fonts;
 pub mod text;

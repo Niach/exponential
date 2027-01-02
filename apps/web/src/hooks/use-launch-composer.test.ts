@@ -837,4 +837,62 @@ describe(`#EXP-2696 eager uploads`, () => {
     expect(mockState.upload).toHaveBeenCalledTimes(1)
     expect(mockState.send.mock.calls[0]![0]).toMatchObject({ attachmentIds: [`att-2`] })
   })
+
+  // #EXP-3045
+  const named = (name: string) => new File([`x`], name, { type: `application/pdf` })
+  const toasts = () => mockState.toastError.mock.calls as [string, { description?: string; action?: { onClick: () => void } }][]
+
+  it(`one of three fails: all are tried, it stays, and Retry uploads just that one before sending`, async () => {
+    const down = new Set([`b.pdf`])
+    mockState.upload.mockImplementation(async (_team: string, file: File) => {
+      if (down.has(file.name)) throw new Error(`No room`)
+      return { id: `att-${file.name}`, filename: file.name }
+    })
+    const { result } = mountEager()
+    await act(async () => void result.current.addFiles([named(`a.pdf`), named(`b.pdf`), named(`c.pdf`)], 0))
+    await act(async () => {})
+    expect(toasts()).toMatchObject([[`Couldn't upload b.pdf`, { description: `No room` }]])
+    expect(result.current.images.map((image) => image.uploadedId)).toEqual([`att-a.pdf`, undefined, `att-c.pdf`])
+
+    await act(() => result.current.submit())
+    expect(mockState.send).not.toHaveBeenCalled()
+    expect(result.current.images).toHaveLength(3)
+
+    down.clear()
+    mockState.upload.mockClear()
+    await act(async () => toasts().at(-1)![1].action!.onClick())
+    expect(mockState.upload).toHaveBeenCalledTimes(1)
+    expect(mockState.send.mock.calls[0]![0]).toMatchObject({ attachmentIds: [`att-a.pdf`, `att-b.pdf`, `att-c.pdf`] })
+  })
+
+  it(`several fail: their number, a line per file`, async () => {
+    mockState.upload.mockRejectedValue(new Error(`No room`))
+    const { result } = mountEager()
+    await act(async () => void result.current.addFiles([named(`a.pdf`), named(`b.pdf`)], 0))
+    await act(async () => {})
+    expect(toasts()).toMatchObject([[`Couldn't upload 2 files`, { description: `a.pdf: No room\nb.pdf: No room` }]])
+  })
+
+  it(`a file that landed just before the send is not sent twice`, async () => {
+    let land: (value: unknown) => void = () => {}
+    mockState.upload.mockImplementation(() => new Promise((resolve) => (land = resolve)))
+    const { result } = mountEager()
+    await act(async () => void result.current.addFiles([named(`a.pdf`)], 0))
+    await act(async () => {
+      const sent = result.current.submit()
+      land({ id: `att-1`, filename: `a.pdf` })
+      await sent
+    })
+    expect(mockState.upload).toHaveBeenCalledTimes(1)
+    expect(mockState.send.mock.calls[0]![0]).toMatchObject({ attachmentIds: [`att-1`] })
+  })
+
+  it(`too large: named, with why`, async () => {
+    const big = named(`big.zip`)
+    Object.defineProperty(big, `size`, { value: 51 * 1024 * 1024 })
+    const { result } = mountEager()
+    await act(async () => void result.current.addFiles([big], 0))
+    expect(toasts()).toMatchObject([[`Couldn't attach big.zip`, { description: `Images up to 10 MB and files up to 50 MB can be attached` }]])
+    expect(result.current.images).toEqual([])
+  })
 })
