@@ -12,7 +12,7 @@ use smithay::{
     wayland::seat::WaylandFocus,
 };
 
-use crate::{desk::DeskId, state::Ede};
+use crate::{desk::DeskId, gtk_shell::Configure, state::Ede};
 
 impl Ede {
     /// The window being typed into: the focused one, or the one that gets
@@ -96,7 +96,7 @@ impl Ede {
         }
         for w in self.desk.space.elements() {
             if let Some(t) = w.toplevel() {
-                t.send_pending_configure();
+                t.configure_changed();
             }
         }
     }

@@ -25,6 +25,7 @@ pub mod foreign;
 pub mod frames;
 pub mod gamma;
 pub mod grabs;
+pub mod gtk_shell;
 pub mod helpers;
 mod handlers;
 pub mod hold;

@@ -7,13 +7,14 @@ use smithay::{
     wayland::shell::xdg::{decoration::XdgDecorationHandler, ToplevelSurface},
 };
 
+use crate::gtk_shell::Configure;
 use crate::state::{set_window_state, window_state, Ede};
 
 impl Ede {
     fn decorate(&mut self, toplevel: &ToplevelSurface, server_side: bool) {
         toplevel.with_pending_state(|s| s.decoration_mode = Some(if server_side { Mode::ServerSide } else { Mode::ClientSide }));
         if toplevel.is_initial_configure_sent() {
-            toplevel.send_pending_configure();
+            toplevel.configure_changed();
         }
         if let Some(window) = self.window_for_surface(toplevel.wl_surface()) {
             let mut st = window_state(&window);

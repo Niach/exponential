@@ -32,6 +32,7 @@ use smithay::{
 use crate::{
     config::Config,
     desk::{on_person, DeskId},
+    gtk_shell::Configure,
     handlers::{
         input_method::on_person_input_method,
         layer_shell::{is_above_fullscreen, is_sealed_prompt},
@@ -330,6 +331,7 @@ impl Ede {
 
         // #EXP-2041: the shell names its Agent spaces list (black in captures).
         crate::popup_namespace::create_global(&dh);
+        crate::gtk_shell::create_global(&dh);
         crate::foreign::create_globals(&dh);
         let idle_notifier = smithay::wayland::idle_notify::IdleNotifierState::new(&dh, loop_handle.clone());
         crate::idle::start_timer(&loop_handle);
@@ -883,7 +885,7 @@ impl Ede {
         }
         for w in self.desk(desk).space.elements() {
             if let Some(t) = w.toplevel() {
-                t.send_pending_configure();
+                t.configure_changed();
             }
         }
     }
@@ -1048,7 +1050,7 @@ impl Ede {
                     }
                 }
             });
-            t.send_pending_configure();
+            t.configure_changed();
         }
         #[cfg(feature = "xwayland")]
         if let Some(x11) = window.x11_surface() {
@@ -1335,7 +1337,7 @@ fn sealed_under(layers: &LayerMap, origin: Point<i32, Logical>, pos: Point<f64, 
     on(WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE).or_else(|| on(WindowSurfaceType::ALL))
 }
 
-const TILE_STATES: [xdg_toplevel::State; 4] =
+pub(crate) const TILE_STATES: [xdg_toplevel::State; 4] =
     [xdg_toplevel::State::TiledLeft, xdg_toplevel::State::TiledRight, xdg_toplevel::State::TiledTop, xdg_toplevel::State::TiledBottom];
 
 /// The edges a tile touches neighbours on (xdg `tiled_*` = no rounded corners

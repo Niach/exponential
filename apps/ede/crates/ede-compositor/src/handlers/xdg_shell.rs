@@ -26,9 +26,10 @@ use smithay::{
 
 use crate::{
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    gtk_shell::Configure,
     layout::Tile,
     spaces::space_of_surface,
-    state::{set_window_state, window_state, Ede},
+    state::{set_window_state, window_state, Ede, TILE_STATES},
 };
 
 /// The output an app named for the window it opens fullscreen.
@@ -119,10 +120,13 @@ impl XdgShellHandler for Ede {
         }
         let size = window.geometry().size;
         surface.with_pending_state(|state| {
+            for tiled in TILE_STATES {
+                state.states.unset(tiled);
+            }
             state.states.unset(xdg_toplevel::State::Maximized);
             state.states.set(xdg_toplevel::State::Resizing);
         });
-        surface.send_pending_configure();
+        surface.configure_changed();
         let grab = ResizeSurfaceGrab::start(start_data, window, edges.into(), Rectangle::new(loc, size));
         let pointer = seat.get_pointer().unwrap();
         pointer.set_grab(self, grab, serial, Focus::Clear);
@@ -154,14 +158,14 @@ impl XdgShellHandler for Ede {
                 // One it may not maximize (Muffin: a fixed size, a minimum
                 // the work area can't hold) still gets its configure.
                 if !self.tile(&window, Tile::Maximized) {
-                    surface.send_configure();
+                    surface.configure();
                 }
             }
             // Not mapped yet: it opens maximized once its first buffer arrives.
             _ => {
                 surface.with_pending_state(|s| s.states.set(xdg_toplevel::State::Maximized));
                 if surface.is_initial_configure_sent() {
-                    surface.send_pending_configure();
+                    surface.configure_changed();
                 }
             }
         }
@@ -194,7 +198,7 @@ impl XdgShellHandler for Ede {
                 }
                 surface.with_pending_state(|s| s.states.set(xdg_toplevel::State::Fullscreen));
                 if surface.is_initial_configure_sent() {
-                    surface.send_pending_configure();
+                    surface.configure_changed();
                 }
             }
         }
@@ -287,7 +291,7 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
             let pointer = state.desk.seat.get_pointer().unwrap().current_location();
             let bounds = state.output_at(pointer).and_then(|o| state.work_area(&o)).map(|a| state.without_frame(&window, a).size);
             toplevel.with_pending_state(|s| s.bounds = bounds);
-            toplevel.send_configure();
+            toplevel.configure();
         } else if with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false) {
             let (wants_max, wants_full) = toplevel.with_pending_state(|s| {
                 let full = s.states.contains(xdg_toplevel::State::Fullscreen);
@@ -298,7 +302,7 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
             if wants_max && !state.tile(&window, Tile::Maximized) {
                 // Its size hints forbid it (Muffin's rule): it floats.
                 toplevel.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Maximized));
-                toplevel.send_configure();
+                toplevel.configure();
             }
             if wants_full {
                 let on = window.user_data().get::<FullscreenOn>().and_then(|o| o.0.borrow_mut().take());

@@ -48,6 +48,23 @@ pub mod popup_namespace {
 }
 use popup_namespace::exponential_popup_namespace_v1::ExponentialPopupNamespaceV1;
 
+/// #AOS-28: GTK's own extension, the client side.
+#[allow(dead_code, non_camel_case_types, unused_unsafe, unused_variables, non_upper_case_globals, non_snake_case, unused_imports, missing_docs, clippy::all)]
+pub mod gtk_shell {
+    use wayland_client;
+    use wayland_client::protocol::*;
+
+    pub mod __interfaces {
+        use wayland_client::backend as wayland_backend;
+        use wayland_client::protocol::__interfaces::*;
+        wayland_scanner::generate_interfaces!("../ede-compositor/protocols/gtk-shell.xml");
+    }
+    use self::__interfaces::*;
+
+    wayland_scanner::generate_client_code!("../ede-compositor/protocols/gtk-shell.xml");
+}
+use gtk_shell::{gtk_shell1::GtkShell1, gtk_surface1::{self, GtkSurface1}};
+
 #[derive(Default)]
 pub struct Client {
     pub compositor: Option<wl_compositor::WlCompositor>,
@@ -57,6 +74,9 @@ pub struct Client {
     pub layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
     /// #EXP-2041: the popup namespace global (the person's clients only).
     pub popup_namespace: Option<ExponentialPopupNamespaceV1>,
+    pub gtk_shell: Option<GtkShell1>,
+    /// Each `configure_edges`, and how many toplevel configures came before it.
+    pub gtk_edges: Vec<(Vec<u32>, u32)>,
     /// #AOS-15: `xdg_foreign` 1 and 2, the last handle each exported window
     /// got, and how many imported ones were `destroyed`.
     pub exporter_v1: Option<zxdg_exporter_v1::ZxdgExporterV1>,
@@ -329,6 +349,13 @@ impl Session {
         self.roundtrip();
     }
 
+    /// As GTK does for each of its windows.
+    pub fn gtk_surface(&mut self, t: &Toplevel) -> GtkSurface1 {
+        let gtk = self.state.gtk_shell.as_ref().expect("gtk_shell1 advertised").get_gtk_surface(&t.surface, &self.qh, t.index);
+        self.roundtrip();
+        gtk
+    }
+
     /// Draws at the size the compositor last asked for (falls back to `w`×`h`).
     pub fn draw_configured(&mut self, t: &Toplevel, w: i32, h: i32, argb: u32) {
         let (cw, ch) = self.state.toplevels[t.index].size;
@@ -593,6 +620,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "xdg_wm_base" => state.wm_base = Some(registry.bind(name, version.min(5), qh, ())),
                 "zwlr_layer_shell_v1" => state.layer_shell = Some(registry.bind(name, version.min(4), qh, ())),
                 "exponential_popup_namespace_v1" => state.popup_namespace = Some(registry.bind(name, 1, qh, ())),
+                "gtk_shell1" => state.gtk_shell = Some(registry.bind(name, 2, qh, ())),
                 "zxdg_exporter_v1" => state.exporter_v1 = Some(registry.bind(name, 1, qh, ())),
                 "zxdg_importer_v1" => state.importer_v1 = Some(registry.bind(name, 1, qh, ())),
                 "zxdg_exporter_v2" => state.exporter_v2 = Some(registry.bind(name, 1, qh, ())),
@@ -1096,6 +1124,17 @@ delegate_noop!(Client: ignore zxdg_importer_v2::ZxdgImporterV2);
 delegate_noop!(Client: ignore wp_presentation::WpPresentation);
 delegate_noop!(Client: ignore wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(Client: ignore ExponentialPopupNamespaceV1);
+delegate_noop!(Client: ignore GtkShell1);
+
+impl Dispatch<GtkSurface1, usize> for Client {
+    fn event(state: &mut Self, _: &GtkSurface1, event: gtk_surface1::Event, toplevel: &usize, _: &Connection, _: &QueueHandle<Self>) {
+        if let gtk_surface1::Event::ConfigureEdges { constraints } = event {
+            let edges = constraints.chunks_exact(4).map(|b| u32::from_ne_bytes(b.try_into().unwrap())).collect();
+            let before = state.toplevels[*toplevel].configures;
+            state.gtk_edges.push((edges, before as u32));
+        }
+    }
+}
 delegate_noop!(Client: ignore ext_idle_notifier_v1::ExtIdleNotifierV1);
 delegate_noop!(Client: ignore zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1);
 delegate_noop!(Client: ignore zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1);

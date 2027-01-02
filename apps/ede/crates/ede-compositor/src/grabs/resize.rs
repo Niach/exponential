@@ -1,7 +1,7 @@
 //! Interactive resize, adapted from smithay's smallvil example (MIT,
 //! Copyright (c) 2017 Victor Berger and Smithay contributors).
 
-use crate::state::Ede;
+use crate::{gtk_shell::Configure, state::Ede};
 use smithay::{
     desktop::{Space, Window},
     input::pointer::{
@@ -147,7 +147,7 @@ impl PointerGrab<Ede> for ResizeSurfaceGrab {
                 state.states.set(xdg_toplevel::State::Resizing);
                 state.size = Some(self.last_window_size);
             });
-            xdg.send_pending_configure();
+            xdg.configure_changed();
         }
         #[cfg(feature = "xwayland")]
         if let Some(x11) = self.window.x11_surface() {
@@ -197,7 +197,7 @@ impl PointerGrab<Ede> for ResizeSurfaceGrab {
                     state.size = Some(self.last_window_size);
                 });
 
-                xdg.send_pending_configure();
+                xdg.configure_changed();
 
                 ResizeSurfaceState::with(xdg.wl_surface(), |state| {
                     *state = ResizeSurfaceState::WaitingForLastCommit {

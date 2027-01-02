@@ -8,6 +8,7 @@
 
 use smithay::desktop::Window;
 
+use crate::gtk_shell::Configure;
 use crate::state::{set_window_state, window_state, Ede};
 
 impl Ede {
@@ -57,7 +58,7 @@ impl Ede {
         self.desk.minimized.push(window.clone());
         window.set_activated(false);
         if let Some(t) = window.toplevel() {
-            t.send_pending_configure();
+            t.configure_changed();
         }
         #[cfg(feature = "xwayland")]
         if let Some(x11) = window.x11_surface() {
