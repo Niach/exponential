@@ -75,44 +75,63 @@ impl Ede {
     }
 
     /// Moves `window` to workspace `index`; it leaves the screen unless that
-    /// is the active one. `follow` switches along with it.
+    /// is the active one. `follow` switches along with it. Its dialogs, or
+    /// the window it is a dialog of, go too (#AOS-15).
     pub fn move_to_workspace(&mut self, window: &Window, index: usize, follow: bool) {
         let index = index.min(MAX - 1);
-        let mut st = window_state(window);
+        let st = window_state(window);
         if st.workspace == index {
             if follow {
                 self.switch_workspace(index);
             }
             return;
         }
-        st.workspace = index;
-        if st.minimized {
-            // Stays in the taskbar; it comes back on its new workspace.
-            set_window_state(window, st);
-            if follow {
-                self.switch_workspace(index);
-            }
-        } else if index != self.desk.workspaces.active {
-            st.parked_at = self.desk.space.element_location(window);
-            set_window_state(window, st);
-            let had_focus = self.focused_window(DeskId::PERSON).as_ref() == Some(window);
-            self.desk.space.unmap_elem(window);
-            self.desk.workspaces.parked.push(window.clone());
-            if had_focus {
+        let first = self.ancestors(window).into_iter().next().unwrap_or_else(|| window.clone());
+        let family: Vec<Window> = std::iter::once(first.clone()).chain(self.dialogs_of(&first)).collect();
+        let focused = self.focused_window(DeskId::PERSON);
+        for w in &family {
+            self.shift_to_workspace(w, index);
+        }
+        if index != self.desk.workspaces.active {
+            if focused.is_some_and(|f| family.contains(&f)) {
                 let next = self.desk.space.elements().last().cloned();
                 self.focus(DeskId::PERSON, next);
             }
             if follow {
                 self.switch_workspace(index);
-                self.focus(DeskId::PERSON, Some(window.clone()));
+                if !st.minimized {
+                    self.focus(DeskId::PERSON, Some(window.clone()));
+                }
             }
-        } else {
-            set_window_state(window, st);
-            self.desk.workspaces.parked.retain(|w| w != window);
-            self.map_parked(window, true);
+        } else if !st.minimized {
             self.focus(DeskId::PERSON, Some(window.clone()));
         }
-        self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
+        for w in &family {
+            self.window_event(ede_protocol::events::WINDOW_CHANGED, w);
+        }
+    }
+
+    /// `window` alone to workspace `index`; the focus is the caller's.
+    pub(crate) fn shift_to_workspace(&mut self, window: &Window, index: usize) {
+        let mut st = window_state(window);
+        if st.workspace == index {
+            return;
+        }
+        let shown = self.desk.space.element_location(window);
+        st.workspace = index;
+        st.parked_at = shown.or(st.parked_at);
+        set_window_state(window, st);
+        if st.minimized {
+            // Stays in the taskbar; it comes back on its new workspace.
+        } else if index != self.desk.workspaces.active {
+            if shown.is_some() {
+                self.desk.space.unmap_elem(window);
+                self.desk.workspaces.parked.push(window.clone());
+            }
+        } else {
+            self.desk.workspaces.parked.retain(|w| w != window);
+            self.map_parked(window, true);
+        }
     }
 
     /// Maps a parked or minimized `window` back at its place (#EDE-139): a

@@ -161,7 +161,7 @@ impl PointerGrab<Ede> for ResizeSurfaceGrab {
                 loc.y += self.initial_rect.size.h - self.last_window_size.h;
             }
             let _ = x11.configure(Some(Rectangle::new(loc, self.last_window_size)));
-            data.desk.space.map_element(self.window.clone(), loc, false);
+            data.desk.space.relocate_element(&self.window, loc);
         }
     }
 
@@ -396,7 +396,7 @@ pub fn handle_commit(space: &mut Space<Window>, surface: &WlSurface) -> Option<(
 
     if new_loc.x.is_some() || new_loc.y.is_some() {
         // If TOP or LEFT side of the window got resized, we have to move it
-        space.map_element(window, window_loc, false);
+        space.relocate_element(&window, window_loc);
     }
 
     Some(())

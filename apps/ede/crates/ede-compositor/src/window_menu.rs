@@ -133,6 +133,12 @@ impl Ede {
                     st.workspace = self.active_workspace();
                 }
                 set_window_state(window, st);
+                // Its dialogs ride along, or stay, with it (#AOS-15).
+                for dialog in self.dialogs_of(window) {
+                    let mut theirs = window_state(&dialog);
+                    (theirs.sticky, theirs.workspace) = (st.sticky, st.workspace);
+                    set_window_state(&dialog, theirs);
+                }
             }
         }
         self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
@@ -143,12 +149,9 @@ impl Ede {
     pub fn restack_above(&mut self) {
         let above: Vec<Window> = self.desk.space.elements().filter(|w| window_state(w).above).cloned().collect();
         for w in above {
-            self.desk.space.raise_element(&w, false);
-            #[cfg(feature = "xwayland")]
-            if let (Some(xwm), Some(x11)) = (self.xwm.as_mut(), w.x11_surface()) {
-                let _ = xwm.raise_window(x11);
-            }
+            self.raise_quietly(&w);
         }
+        self.restack_dialogs();
     }
 
     /// The title bar (our frame, else the window's top strip) on no output.

@@ -197,6 +197,16 @@ pub fn place_new(size: Size<i32, Logical>, area: Rect, existing: &[Point<i32, Lo
     p
 }
 
+/// Where a dialog of `size` opens over `parent` (both with their frames):
+/// in its middle, a third of the room left above it and two below, as
+/// Muffin places it, and inside the work area `area`.
+pub fn place_dialog(size: Size<i32, Logical>, parent: Rect, area: Rect) -> Point<i32, Logical> {
+    let x = parent.loc.x + (parent.size.w - size.w) / 2;
+    let y = parent.loc.y + (parent.size.h - size.h) / 3;
+    let inside = |at: i32, from: i32, room: i32, len: i32| at.min(from + room - len).max(from);
+    (inside(x, area.loc.x, area.size.w, size.w), inside(y, area.loc.y, area.size.h, size.h)).into()
+}
+
 /// A tiled window dragged away goes back to its floating size, keeping the
 /// grab point (`pointer` = where the drag started) at the same fraction of
 /// the title width and at the same height (a server-side title bar above
@@ -367,5 +377,16 @@ mod tests {
         assert_eq!(same_share(rect(10, 10, 3820, 700), before, (1000, 700).into(), area).x, 780);
         // Half off the screen it comes back on.
         assert_eq!(at(rect(-500, 10, 1040, 700)).0, 10);
+    }
+
+    #[test]
+    fn a_dialog_opens_over_its_window_and_stays_in_the_work_area() {
+        let parent = r(200, 100, 900, 600);
+        assert_eq!(place_dialog((300, 300).into(), parent, area()), (500, 200).into(), "a third of the room above it");
+        let low = r(area().loc.x + area().size.w - 200, area().loc.y + area().size.h - 100, 900, 600);
+        let at = place_dialog((300, 300).into(), low, area());
+        assert_eq!(at, (area().loc.x + area().size.w - 300, area().loc.y + area().size.h - 300).into());
+        let left = r(area().loc.x - 800, area().loc.y - 500, 900, 600);
+        assert_eq!(place_dialog((3000, 3000).into(), left, area()), area().loc, "its corner when it is too big");
     }
 }

@@ -156,6 +156,9 @@ pub struct Ede {
     pub xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState,
     /// xdg-activation and the person's launch tokens ([`crate::launch`]).
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
+    /// The windows clients handed to another program for its dialogs
+    /// (#AOS-15, [`crate::foreign`]).
+    pub foreign: crate::foreign::Foreign,
     /// The recovery screen's state ([`crate::recovery`]).
     pub recovery: crate::recovery::Recovery,
     /// #EDE-297: the frame buttons' tooltip.
@@ -256,6 +259,9 @@ pub struct WindowState {
     pub decorated: bool,
     /// In the taskbar only ([`crate::minimize`]); `parked_at` keeps its place.
     pub minimized: bool,
+    /// Its window took it to the taskbar and brings it back (#AOS-15,
+    /// [`crate::dialogs`]).
+    pub minimized_along: bool,
     /// Always on Top (#EDE-253, [`crate::window_menu`]).
     pub above: bool,
     /// Always on Visible Workspace: rides along on a switch (#EDE-253).
@@ -324,6 +330,7 @@ impl Ede {
 
         // #EXP-2041: the shell names its Agent spaces list (black in captures).
         crate::popup_namespace::create_global(&dh);
+        crate::foreign::create_globals(&dh);
         let idle_notifier = smithay::wayland::idle_notify::IdleNotifierState::new(&dh, loop_handle.clone());
         crate::idle::start_timer(&loop_handle);
         let mut helpers = crate::helpers::Helpers::new(config.session.helpers() == crate::config::Helpers::Compositor);
@@ -416,6 +423,7 @@ impl Ede {
             set_mode: None,
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
+            foreign: Default::default(),
             recovery: crate::recovery::Recovery::default(),
             homeless_layers: Vec::new(),
             frame_tip: Default::default(),
@@ -827,6 +835,10 @@ impl Ede {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.desk(desk).seat.get_keyboard().unwrap();
         if let Some(window) = &window {
+            // #AOS-15: a dialog comes with the window it belongs to.
+            for parent in self.ancestors(window) {
+                self.raise_quietly(&parent);
+            }
             self.desk_mut(desk).space.raise_element(window, true);
             #[cfg(feature = "xwayland")]
             if let (Some(xwm), Some(x11)) = (self.xwm.as_mut(), window.x11_surface()) {
@@ -908,6 +920,7 @@ impl Ede {
     /// they are (their position is part of their state).
     pub fn move_window(&mut self, window: &Window, loc: Point<i32, Logical>, activate: bool) {
         self.desk.space.map_element(window.clone(), loc, activate);
+        self.restack_dialogs();
         #[cfg(feature = "xwayland")]
         if let Some(x11) = window.x11_surface() {
             let _ = x11.configure(Some(Rectangle::new(loc, x11.last_configure().size)));
@@ -949,7 +962,9 @@ impl Ede {
         set_window_state(&window, st);
         let fh = self.frame_height(&window);
         let mut shrink = None;
-        let output = self.output_at(pointer);
+        let parent = self.parent_of(&window);
+        let over = parent.as_ref().and_then(|p| self.over_parent(p, window.geometry().size));
+        let output = over.map(|(o, _)| o).or_else(|| self.output_at(pointer));
         let loc = match output.as_ref().and_then(|o| self.work_area(o)) {
             Some(area) => {
                 let taken: Vec<_> = self.desk(desk).space.elements().filter_map(|w| self.desk(desk).space.element_location(w)).collect();
@@ -965,7 +980,8 @@ impl Ede {
                     }
                 }
                 size.h += fh;
-                let mut at = layout::place_new(size, area, &taken, 32);
+                let over = parent.as_ref().and_then(|p| self.over_parent(p, size));
+                let mut at = over.map_or_else(|| layout::place_new(size, area, &taken, 32), |(_, at)| at);
                 at.y += fh;
                 at
             }
@@ -976,7 +992,9 @@ impl Ede {
         // just did, Muffin maps it in front) takes the keyboard; never from
         // a prompt.
         let person = self.person_started(&window) || self.is_portal_dialog(&window);
-        let takes = self.takes_keyboard(&window) || (person && self.exclusive_prompt().is_none());
+        // One whose window is out of sight waits with it (#AOS-15).
+        let hidden = parent.clone().filter(|p| self.desk.space.element_location(p).is_none());
+        let takes = hidden.is_none() && (self.takes_keyboard(&window) || (person && self.exclusive_prompt().is_none()));
         self.move_window(&window, loc, takes);
         if let Some(size) = shrink {
             self.resize_floating(&window, Rectangle::new(loc, size));
@@ -984,9 +1002,15 @@ impl Ede {
         self.send_preferred_scale(&window);
         self.window_event(ede_protocol::events::WINDOW_OPENED, &window);
         if takes {
-            self.focus(desk, Some(window));
+            self.focus(desk, Some(window.clone()));
         } else {
             self.keep_behind(&window);
+        }
+        if let Some(parent) = &parent {
+            self.join_parent(&window, parent);
+        }
+        if let Some(parent) = hidden {
+            self.mark_urgent(&parent);
         }
     }
 

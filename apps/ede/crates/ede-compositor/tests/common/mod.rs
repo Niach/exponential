@@ -24,6 +24,8 @@ use wayland_protocols::{
     wp::presentation_time::client::{wp_presentation, wp_presentation_feedback},
     wp::primary_selection::zv1::client::{zwp_primary_selection_device_manager_v1, zwp_primary_selection_device_v1, zwp_primary_selection_offer_v1, zwp_primary_selection_source_v1},
     wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1},
+    xdg::foreign::zv1::client::{zxdg_exported_v1, zxdg_exporter_v1, zxdg_imported_v1, zxdg_importer_v1},
+    xdg::foreign::zv2::client::{zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2},
     xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base},
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
@@ -55,6 +57,14 @@ pub struct Client {
     pub layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
     /// #EXP-2041: the popup namespace global (the person's clients only).
     pub popup_namespace: Option<ExponentialPopupNamespaceV1>,
+    /// #AOS-15: `xdg_foreign` 1 and 2, the last handle each exported window
+    /// got, and how many imported ones were `destroyed`.
+    pub exporter_v1: Option<zxdg_exporter_v1::ZxdgExporterV1>,
+    pub importer_v1: Option<zxdg_importer_v1::ZxdgImporterV1>,
+    pub exporter_v2: Option<zxdg_exporter_v2::ZxdgExporterV2>,
+    pub importer_v2: Option<zxdg_importer_v2::ZxdgImporterV2>,
+    pub foreign_handle: Option<String>,
+    pub foreign_gone: usize,
     pub outputs: Vec<wl_output::WlOutput>,
     /// The name and the current mode each bound wl_output announced.
     pub output_names: Vec<String>,
@@ -583,6 +593,10 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "xdg_wm_base" => state.wm_base = Some(registry.bind(name, version.min(5), qh, ())),
                 "zwlr_layer_shell_v1" => state.layer_shell = Some(registry.bind(name, version.min(4), qh, ())),
                 "exponential_popup_namespace_v1" => state.popup_namespace = Some(registry.bind(name, 1, qh, ())),
+                "zxdg_exporter_v1" => state.exporter_v1 = Some(registry.bind(name, 1, qh, ())),
+                "zxdg_importer_v1" => state.importer_v1 = Some(registry.bind(name, 1, qh, ())),
+                "zxdg_exporter_v2" => state.exporter_v2 = Some(registry.bind(name, 1, qh, ())),
+                "zxdg_importer_v2" => state.importer_v2 = Some(registry.bind(name, 1, qh, ())),
                 "wl_output" => state.outputs.push(registry.bind(name, version.min(4), qh, ())),
                 "wl_data_device_manager" => state.data_device_manager = Some(registry.bind(name, version.min(3), qh, ())),
                 "zwp_primary_selection_device_manager_v1" => state.primary_manager = Some(registry.bind(name, 1, qh, ())),
@@ -1040,6 +1054,44 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, ()> for Client {
         }
     }
 }
+
+impl Dispatch<zxdg_exported_v1::ZxdgExportedV1, ()> for Client {
+    fn event(state: &mut Self, _: &zxdg_exported_v1::ZxdgExportedV1, event: zxdg_exported_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zxdg_exported_v1::Event::Handle { handle } = event {
+            state.foreign_handle = Some(handle);
+        }
+    }
+}
+
+impl Dispatch<zxdg_imported_v1::ZxdgImportedV1, ()> for Client {
+    fn event(state: &mut Self, _: &zxdg_imported_v1::ZxdgImportedV1, event: zxdg_imported_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zxdg_imported_v1::Event::Destroyed = event {
+            state.foreign_gone += 1;
+        }
+    }
+}
+
+delegate_noop!(Client: ignore zxdg_exporter_v1::ZxdgExporterV1);
+delegate_noop!(Client: ignore zxdg_importer_v1::ZxdgImporterV1);
+
+impl Dispatch<zxdg_exported_v2::ZxdgExportedV2, ()> for Client {
+    fn event(state: &mut Self, _: &zxdg_exported_v2::ZxdgExportedV2, event: zxdg_exported_v2::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zxdg_exported_v2::Event::Handle { handle } = event {
+            state.foreign_handle = Some(handle);
+        }
+    }
+}
+
+impl Dispatch<zxdg_imported_v2::ZxdgImportedV2, ()> for Client {
+    fn event(state: &mut Self, _: &zxdg_imported_v2::ZxdgImportedV2, event: zxdg_imported_v2::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zxdg_imported_v2::Event::Destroyed = event {
+            state.foreign_gone += 1;
+        }
+    }
+}
+
+delegate_noop!(Client: ignore zxdg_exporter_v2::ZxdgExporterV2);
+delegate_noop!(Client: ignore zxdg_importer_v2::ZxdgImporterV2);
 
 delegate_noop!(Client: ignore wp_presentation::WpPresentation);
 delegate_noop!(Client: ignore wl_data_device_manager::WlDataDeviceManager);

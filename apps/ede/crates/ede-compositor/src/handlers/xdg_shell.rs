@@ -41,13 +41,19 @@ impl XdgShellHandler for Ede {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        self.foreign_adopt(surface.wl_surface());
         if let Some(id) = space_of_surface(surface.wl_surface()) {
             return self.space_new_toplevel(id, surface);
         }
         self.desk.unmapped.push(Window::new_wayland_window(surface));
     }
 
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        self.dialog_reparented(surface.wl_surface());
+    }
+
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.foreign_gone(surface.wl_surface());
         if let Some(id) = space_of_surface(surface.wl_surface()) {
             return self.space_toplevel_destroyed(id, surface);
         }

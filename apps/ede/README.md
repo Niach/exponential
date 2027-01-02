@@ -1237,6 +1237,15 @@ as it is now (a tiled or fullscreen one fills it; one whose output went
 away opens on the first, #EDE-139). Over ede-protocol: `list_workspaces`, `switch_workspace`,
 `move_to_workspace`, the `workspace.switched` event.
 
+A dialog belongs to its window as on Cinnamon (#AOS-15): it opens over the
+middle of it, stays in front of it, comes to the front with it, lives on its
+workspace and goes to the taskbar and back with it. The window is the one the
+client names: its own (`xdg_toplevel.set_parent`, `WM_TRANSIENT_FOR`), or
+another program's over `xdg_foreign` (versions 1 and 2, one handle for both),
+which is how the portal's file chooser finds the window that asked. A handle
+works on the desk it was made on alone: nothing in an agent space becomes
+part of one of the person's windows, nor the other way round.
+
 ## Run it as the session (a TTY)
 
 ```bash

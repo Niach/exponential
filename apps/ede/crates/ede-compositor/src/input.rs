@@ -616,6 +616,7 @@ impl Ede {
         let x = to_geo.loc.x + rel.x.clamp(0, (to_geo.size.w - geo.size.w).max(0));
         let y = to_geo.loc.y + rel.y.clamp(0, (to_geo.size.h - geo.size.h).max(0));
         self.desk.space.map_element(window.clone(), (x, y), true);
+        self.restack_dialogs();
     }
 
     /// Super+Space (Cinnamon's switch-input-source): the next layout of

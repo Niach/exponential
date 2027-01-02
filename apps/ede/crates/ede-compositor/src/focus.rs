@@ -53,6 +53,10 @@ impl Ede {
         if wayland.is_some_and(|(h, w)| h.wl_surface().id().same_client_as(&w.wl_surface().id())) {
             return true;
         }
+        // Its dialog, whichever program draws it (#AOS-15: the portal's).
+        if self.ancestors(window).contains(holder) {
+            return true;
+        }
         let (Some(holder), Some(pid)) = (self.window_pid(holder), self.window_pid(window)) else { return false };
         // Two connections of one process are two clients; an X11 window's
         // process is all there is to compare.
@@ -88,6 +92,7 @@ impl Ede {
             if let (Some(xwm), Some(x11)) = (self.xwm.as_mut(), front.x11_surface()) {
                 let _ = xwm.raise_window(x11);
             }
+            self.restack_dialogs();
         }
         for w in self.desk.space.elements() {
             if let Some(t) = w.toplevel() {

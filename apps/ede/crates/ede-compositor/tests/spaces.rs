@@ -15,7 +15,7 @@ use smithay::backend::input::{ButtonState, KeyState};
 
 /// Every global a client of the person's desk is told about, in order (an
 /// input method also sees its two managers, #EDE-172, `tests/filter.rs`).
-const PERSONS_GLOBALS: [&str; 25] = [
+const PERSONS_GLOBALS: [&str; 29] = [
     "wl_compositor",
     "wl_subcompositor",
     "xdg_wm_base",
@@ -26,6 +26,10 @@ const PERSONS_GLOBALS: [&str; 25] = [
     "zwp_primary_selection_device_manager_v1",
     "wl_seat",
     "exponential_popup_namespace_v1",
+    "zxdg_exporter_v1",
+    "zxdg_importer_v1",
+    "zxdg_exporter_v2",
+    "zxdg_importer_v2",
     "ext_idle_notifier_v1",
     "ext_session_lock_manager_v1",
     "zwp_idle_inhibit_manager_v1",
@@ -46,7 +50,7 @@ const PERSONS_GLOBALS: [&str; 25] = [
 
 /// Every global a client of a space is told about, in order: one seat,
 /// one output and what works on any desk.
-const SPACE_GLOBALS: [&str; 18] = [
+const SPACE_GLOBALS: [&str; 22] = [
     "wl_compositor",
     "wl_subcompositor",
     "xdg_wm_base",
@@ -54,6 +58,11 @@ const SPACE_GLOBALS: [&str; 18] = [
     "zxdg_output_manager_v1",
     "wl_data_device_manager",
     "zwp_primary_selection_device_manager_v1",
+    // A handle counts within its desk alone (`tests/dialogs.rs`).
+    "zxdg_exporter_v1",
+    "zxdg_importer_v1",
+    "zxdg_exporter_v2",
+    "zxdg_importer_v2",
     "ext_idle_notifier_v1",
     "zwp_idle_inhibit_manager_v1",
     "zwp_text_input_manager_v3",
