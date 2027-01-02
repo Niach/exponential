@@ -37,6 +37,21 @@ enum RunProbe {
             try? (old + s + "\n").write(to: url, atomically: true, encoding: .utf8)
         }
         log("start \(deps.auth.authenticatedAccountIds.count) accounts")
+        // Each time the main thread took no work for two seconds or more.
+        let began = Date()
+        Thread.detachNewThread {
+            while true {
+                let at = Date(), free = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { free.signal() }
+                free.wait(); let took = Date().timeIntervalSince(at)
+                if took > 2, let line = String(format: "stall %.1f s, %.0f s after the start\n", took, at.timeIntervalSince(began)).data(using: .utf8) {
+                    let path = dir + "/stalls"
+                    if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+                    if let file = FileHandle(forWritingAtPath: path) { file.seekToEndOfFile(); file.write(line); try? file.close() }
+                }
+                usleep(200_000)
+            }
+        }
         Task { @MainActor in
             while true {
                 try? await Task.sleep(nanoseconds: 50_000_000)

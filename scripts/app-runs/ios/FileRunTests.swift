@@ -128,26 +128,50 @@ final class FileRunTests: XCTestCase {
     @MainActor private func file(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'user-message-bubble', 'chat-bubble'} AND label BEGINSWITH %@", name)).firstMatch
     }
+    /// Taps an element where it stood a moment ago: what goes away by itself
+    /// (the player's controls) fails no query in between.
+    @MainActor private func tapNow(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
+        guard let at = try? e.snapshot().frame, at.width > 0 else { return false }
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
+        return true
+    }
+    /// The player covers the chat, so the chat's page is back once it closed.
     @MainActor private func closePlayer(_ app: XCUIApplication) {
-        let close = app.buttons["Close Button"]
-        for _ in 0..<6 {
-            if close.exists, close.isHittable { close.tap(); break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap(); usleep(500_000)
+        let close = app.buttons["Close Button"], page = anyElement(app, identified: "chat-screen")
+        check(!page.exists, "the player covers the chat")
+        for _ in 0..<10 where !page.exists {
+            if !tapNow(app, close) { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap(); usleep(300_000) }
+            else { _ = page.waitForExistence(timeout: 3) }
         }
-        settle(1); must(!close.exists, "the player is closed")
+        must(page.exists, "the player is closed")
+    }
+    /// How long the player's controls stay by themselves.
+    @MainActor func testControls() {
+        let app = start(); open(app, "Clip, note and report")
+        tapFile(app, "note.m4a"); let at = Date(), close = app.buttons["Close Button"], page = anyElement(app, identified: "chat-screen")
+        while Date().timeIntervalSince(at) < 14 {
+            let c = close.exists, p = page.exists
+            say("\(String(format: "%.1f", Date().timeIntervalSince(at))) s: close button \(c), chat \(p)"); usleep(400_000)
+        }
+        keep("controls"); closePlayer(app)
     }
     /// The system's sheet takes a while on a fresh simulator: three pictures.
     @MainActor private func sheet(_ app: XCUIApplication, _ name: String) {
         for (i, wait) in [2, 4, 8].enumerated() { settle(UInt32(wait)); keep("\(name)-\(i + 1)") }
         dump(app, name)
     }
+    /// A slow simulator fills the sheet late, and until then it stays where
+    /// it is: dragged down until it has gone.
     @MainActor private func closeSheet(_ app: XCUIApplication) {
-        let close = app.buttons["Close"]
-        if close.exists, close.isHittable { close.tap() } else {
-            let zero = app.coordinate(withNormalizedOffset: .zero), h = app.frame.height, x = app.frame.width / 2
-            zero.withOffset(CGVector(dx: x, dy: h * 0.12)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: x, dy: h * 0.95)))
-        }
-        settle(2)
+        let open = anyElement(app, identified: "ActivityListView"), at = Date()
+        check(open.exists, "the sheet is open")
+        let zero = app.coordinate(withNormalizedOffset: .zero), h = app.frame.height, x = app.frame.width / 2
+        repeat {
+            if !tapNow(app, app.buttons["Close"]) {
+                zero.withOffset(CGVector(dx: x, dy: h * 0.12)).press(forDuration: 0.05, thenDragTo: zero.withOffset(CGVector(dx: x, dy: h * 0.95)))
+            }
+        } while !open.waitForNonExistence(timeout: 4) && Date().timeIntervalSince(at) < 90
+        say("the sheet took \(Int(Date().timeIntervalSince(at))) s to close"); must(!open.exists, "the sheet is closed")
     }
     @MainActor private func back(_ app: XCUIApplication) { if !isSplitLayout { goBack(app); settle(1) } }
 
@@ -269,7 +293,7 @@ final class FileRunTests: XCTestCase {
         must(b.waitForExistence(timeout: 10), "the card's choices"); b.tap(); settle(1); keep("ask-1")
         let send = app.buttons["decision-card-answer"]
         send.tap(); settle(2); keep("ask-2"); dump(app, "ask-2")
-        check(!send.exists || !send.isEnabled, "the answer is sent once: the card takes no other")
+        check((try? send.snapshot())?.isEnabled != true, "the answer is sent once: the card takes no other")
         settle(20); say("20 s later: \(send.exists ? "the card still waits" : "the card is done")"); keep("ask-3"); dump(app, "ask-3")
         back(app); open(app, "Plan for the front page"); keep("plan-0"); dump(app, "plan-0")
     }

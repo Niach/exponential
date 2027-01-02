@@ -28,11 +28,19 @@ for t in "${T[@]}"; do
     -collect-test-diagnostics never -only-testing:"ExponentialUITests/$t" > "$RUN_DIR/${t#*/}.log" 2>&1; }
   one; e=$?
   # The simulator, not the app: once more, and said so.
-  if [ $e != 0 ] && grep -qE "Failed to launch|Timed out while launching" "$RUN_DIR/${t#*/}.log"; then
-    echo "== $t: the simulator didn't start the app, once more"; rm -rf "$o"; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; one; e=$?
+  if [ $e != 0 ] && grep -qE "Failed to launch|Timed out while launching|crashed while preparing to run tests" "$RUN_DIR/${t#*/}.log"; then
+    echo "== $t: the simulator didn't start the test, once more"; rm -rf "$o"; mkdir -p "$o/dir"; echo ok > "$RUN_DIR/mode"; one; e=$?
   fi
   [ $e = 0 ] || bad=1
-  echo "== $t: exit $e, $((SECONDS - at)) s"; cat "$o/result.txt" 2>/dev/null; cat "$o/dir/log" 2>/dev/null
+  echo "== $t: exit $e, $((SECONDS - at)) s"; cat "$o/result.txt" 2>/dev/null; cat "$o/dir/log" "$o/dir/stalls" 2>/dev/null
+  grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-200 > "$o/steps.txt"
+  if [ $e != 0 ]; then
+    echo "-- its last steps"; grep -E "^ +t = " "$RUN_DIR/${t#*/}.log" | cut -c1-170 | tail -12
+    grep -E "TEST EXECUTE|Testing failed|Restarting after|crashed|Lost connection" "$RUN_DIR/${t#*/}.log" | cut -c1-240 | sort -u | head -5
+    find "$HOME/Library/Logs/DiagnosticReports" -name "Exponential-*.ips" -newer "$o/dir" -maxdepth 1 2>/dev/null | head -2 | while read -r c; do
+      echo "-- the app ended: $(tail -n +2 "$c" | python3 -c 'import json,sys; r=json.load(sys.stdin); t=next((t for t in r["threads"] if t.get("triggered")), r["threads"][0]); print(r.get("exception",{}).get("type"), r.get("termination",{}).get("indicator"), [f.get("symbol") for f in t["frames"][:14]])')"
+    done
+  fi
   grep -E "error:" "$RUN_DIR/${t#*/}.log" | sed 's/^.*error: //' | cut -c1-240 | sort -u | head -5
 done
 echo ok > "$RUN_DIR/mode"
