@@ -37,7 +37,7 @@ export default defineConfig({
     sequence: { sequencer: FullSuiteOnALane },
     environment: `jsdom`,
     globals: true,
-    setupFiles: [`./src/test/setup-storage.ts`],
+    setupFiles: [`./src/test/setup-storage.ts`, `../../scripts/test/setup-page-timers.ts`],
     exclude: [`tests/e2e/**`],
     // #EXP-2829: the real-DB suites (`*.real-db.test.ts`, the `migrations`
     // job's "Real-DB tests") wait on a shared Postgres, and on a loaded runner
