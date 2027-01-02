@@ -21,9 +21,33 @@ pub fn description_of(message: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// The toast for files that did not upload, `(name, reason)` each: the
+/// `{thing}` of its title, and its description.
+pub fn failed_files(files: &[(String, String)]) -> (String, Option<String>) {
+    match files {
+        [(name, reason)] => (name.clone(), description_of(reason)),
+        files => {
+            let lines = files.iter().map(|(name, reason)| match description_of(reason) {
+                Some(reason) => format!("{name}: {reason}"),
+                None => name.clone(),
+            });
+            (format!("{} files", files.len()), Some(lines.collect::<Vec<_>>().join("\n")))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_files_are_named_with_their_reasons() {
+        let file = |name: &str, reason: &str| (name.to_string(), reason.to_string());
+        let (thing, why) = failed_files(&[file("a.pdf", "Storage is full")]);
+        assert_eq!((title("upload", &thing).as_str(), why.as_deref()), ("Couldn't upload a.pdf", Some("Storage is full")));
+        let (thing, why) = failed_files(&[file("a.pdf", "Storage is full"), file("b.png", "{}")]);
+        assert_eq!((title("upload", &thing).as_str(), why.as_deref()), ("Couldn't upload 2 files", Some("a.pdf: Storage is full\nb.png")));
+    }
 
     #[test]
     fn the_title_follows_the_fixture_s_pattern() {

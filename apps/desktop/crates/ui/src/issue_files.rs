@@ -660,9 +660,26 @@ pub(crate) fn file_row(
         .into_any_element()
 }
 
-/// A staged pick going up: its name and the inline "Uploading" status (a
-/// failed upload leaves the list and is a toast, FEED-79).
+/// A staged pick going up: its name and the inline "Uploading" status.
 pub(crate) fn pending_file_row(filename: String, cx: &App) -> AnyElement {
+    staged_row(filename, false, crate::feedback::inline_status(UPLOADING, true, cx).into_any_element(), cx)
+}
+
+/// A pick of a new issue that did not upload (the toast says why): it stays
+/// until a Retry, or until its X takes it away.
+pub(crate) fn failed_file_row(key: u64, filename: String, on_remove: impl Fn(&mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
+    use crate::icons::registry;
+    let remove = crate::controls::ghost_icon_button(SharedString::from(format!("issue-file-remove-{key}")), Icon::new(registry::UI_CLOSE), cx)
+        .tooltip("Remove")
+        .on_click(move |_, window, cx| on_remove(window, cx));
+    staged_row(filename, true, remove.into_any_element(), cx)
+}
+
+fn staged_row(filename: String, failed: bool, end: AnyElement, cx: &App) -> AnyElement {
+    let lead = match failed {
+        true => Icon::new(crate::icons::registry::UI_ERROR).xsmall().text_color(cx.theme().danger),
+        false => Icon::from(ExpIcon::File).xsmall().text_color(cx.theme().muted_foreground),
+    };
     h_flex()
         .w_full()
         .min_w_0()
@@ -672,11 +689,7 @@ pub(crate) fn pending_file_row(filename: String, cx: &App) -> AnyElement {
         .rounded_md()
         .items_center()
         .bg(theme::tokens::glass::FILL_CARD.to_hsla())
-        .child(
-            Icon::from(ExpIcon::File)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .child(lead)
         .child(
             div()
                 .flex_1()
@@ -688,7 +701,7 @@ pub(crate) fn pending_file_row(filename: String, cx: &App) -> AnyElement {
                 .text_color(cx.theme().muted_foreground)
                 .child(SharedString::from(filename)),
         )
-        .child(crate::feedback::inline_status(UPLOADING, true, cx))
+        .child(end)
         .into_any_element()
 }
 

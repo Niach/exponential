@@ -2,18 +2,18 @@
 //! description holding the borderless title input (Tab jumps to the
 //! description, Enter submits), the §4.5 WYSIWYG editor in staging mode with
 //! its attach handlers and file rail, the shared
-//! [`crate::issue_draft::IssueDraft`] chip row, the error line, the capsule
-//! submit and the create pipeline (`IssueDraft::spawn_create`: create with
-//! the `draft://` images STRIPPED, upload them, rewrite the URLs, then wait
-//! for the created row to become visible in the synced collection).
+//! [`crate::issue_draft::IssueDraft`] chip row, the capsule submit, which
+//! uploads the images and files and then creates the issue with them
+//! (`issue_draft::spawn_create`, which waits for the created row to become
+//! visible in the synced collection).
 //!
 //! A ghost ✕ in the card's top-right closes it, Escape closes it too, and a
 //! successful create CLEARS and stays open (filing sub-issues comes in runs).
 //!
 //! EXP-1170: the create-issue DIALOG presentation is gone — "New issue" is a
 //! page now ([`crate::issue_draft_screen`], backed by an issue DRAFT through
-//! [`crate::draft_editor`]). A sub-issue card is never a draft: its images
-//! and files stay staged until the create.
+//! [`crate::draft_editor`]). A sub-issue card only makes one to upload its
+//! images and files onto, on submit.
 
 use std::rc::Rc;
 
@@ -36,7 +36,7 @@ use sync::Store;
 use crate::attachments_row;
 use crate::controls::{glass_input, WebControl as _};
 use crate::icons::registry;
-use crate::markdown::image_paste::strip_draft_images;
+use crate::markdown::image_paste::{markdown_for_save, StagedImage};
 use crate::wysiwyg::WysiwygDescription;
 
 /// What an [`IssueComposer`] tells its host.
@@ -51,7 +51,8 @@ pub(crate) enum IssueComposerEvent {
 
 /// EXP-335: one NON-image file queued via the toolbar's attach button — web
 /// `draftFiles` parity. Bytes are read (and size-capped) at pick time, then
-/// uploaded to the created issue right after `issues.create`.
+/// uploaded on submit, before `issues.create`.
+#[derive(Clone)]
 struct StagedDraftFile {
     /// Process-local chip key (element ids + removal).
     key: u64,
@@ -61,6 +62,14 @@ struct StagedDraftFile {
     /// EXP-1247: picked through the rail's "Attach file" (an image included):
     /// uploaded `as_file`, so it stays a Files row and never inlines.
     as_file: bool,
+    /// Its id once it is up: a second try sends only the rest.
+    uploaded_id: Option<String>,
+}
+
+/// One thing a submit sends before the issue exists.
+enum Upload {
+    Image(StagedImage),
+    File(StagedDraftFile),
 }
 
 pub(crate) struct IssueComposer {
@@ -82,11 +91,21 @@ pub(crate) struct IssueComposer {
     description: Entity<WysiwygDescription>,
     /// EXP-760: the status/priority/assignee/labels/due state and its chips.
     draft: Entity<crate::issue_draft::IssueDraft>,
-    /// EXP-335: non-image files queued for the post-create upload.
+    /// EXP-335: non-image files, uploaded on submit.
     staged_files: Vec<StagedDraftFile>,
+    /// The issue draft the files and pictures went up onto: the create
+    /// consumes it, a dismissed composer deletes it.
+    upload_draft: Option<String>,
+    /// The toast about files that did not upload: the next submit takes it down.
+    failed_toast: Option<crate::toast::ShownToast>,
     next_staged_file_key: u64,
     submitting: bool,
-    error: Option<SharedString>,
+    /// The card is gone: a submit under way goes on, and tells of a failure
+    /// until the person has seen it.
+    closed: bool,
+    /// The last create got no answer: the next one checks first whether the
+    /// issue is there.
+    unanswered: bool,
     focused_once: bool,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -117,7 +136,7 @@ impl IssueComposer {
             cx,
         );
         // EXP-335/EXP-1247: the rail's "Attach file" queues EVERY pick (an
-        // image included) as a FILE for the post-create upload (web
+        // image included) as a FILE for the submit (web
         // draftFiles parity); a drop's non-image files queue plainly, its
         // images embed inline via the editor itself.
         {
@@ -165,9 +184,12 @@ impl IssueComposer {
             description,
             draft,
             staged_files: Vec::new(),
+            upload_draft: None,
+            failed_toast: None,
             next_staged_file_key: 0,
             submitting: false,
-            error: None,
+            closed: false,
+            unanswered: false,
             focused_once: false,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -192,8 +214,8 @@ impl IssueComposer {
     // -- staged files ----------------------------------------------------------
 
     /// EXP-335: read picked non-image files off the foreground (read_any_file
-    /// enforces the 50 MB cap) and queue them for the post-create upload; an
-    /// unreadable/oversize pick surfaces in the error slot.
+    /// enforces the 50 MB cap) and queue them for the submit; an
+    /// unreadable/oversize pick is the toast.
     fn stage_files(
         &mut self,
         paths: Vec<std::path::PathBuf>,
@@ -203,11 +225,12 @@ impl IssueComposer {
     ) {
         for path in paths {
             cx.spawn_in(window, async move |this, cx| {
+                let picked = path.clone();
                 let result = cx
                     .background_executor()
-                    .spawn(async move { crate::markdown::read_any_file(&path) })
+                    .spawn(async move { crate::markdown::read_any_file(&picked) })
                     .await;
-                this.update(cx, |this, cx| {
+                this.update_in(cx, |this, window, cx| {
                     match result {
                         Ok((filename, content_type, bytes)) => {
                             let key = this.next_staged_file_key;
@@ -218,10 +241,11 @@ impl IssueComposer {
                                 content_type,
                                 bytes: std::sync::Arc::new(bytes),
                                 as_file,
+                                uploaded_id: None,
                             });
                         }
                         Err(error) => {
-                            this.error = Some(format!("{error}").into());
+                            crate::toast::show(crate::action_error::failed_attach(&path, &error), window, cx);
                         }
                     }
                     cx.notify();
@@ -240,54 +264,45 @@ impl IssueComposer {
             return;
         }
 
-        self.error = None;
+        let staged_images = self.description.read(cx).staged_images(cx);
+        let markdown = self.description.read(cx).markdown(cx);
+        let uploads: Vec<Upload> = staged_images
+            .into_iter()
+            // A picture the person deleted again has nothing to send.
+            .filter(|image| markdown.contains(&image.draft_url))
+            .map(Upload::Image)
+            .chain(self.staged_files.iter().filter(|file| file.uploaded_id.is_none()).cloned().map(Upload::File))
+            .collect();
         self.submitting = true;
+        if let Some(toast) = self.failed_toast.take() {
+            toast.dismiss(cx);
+        }
         cx.notify();
+        if !uploads.is_empty() {
+            self.upload_then_submit(uploads, window, cx);
+            return;
+        }
 
-        // The exact web mutation input: create with the staged `draft://`
-        // images STRIPPED, upload them post-create, then update the
-        // description with the canonical attachment URLs — all of it
-        // `issue_draft::spawn_create`.
         let board_id = self.target_board_id(cx);
         let mut input = api::issues::IssuesCreateInput::new(board_id, title);
         self.draft.read(cx).apply_to_create(&mut input);
         input.parent_id = Some(self.parent_id.clone());
-        let markdown = self.description.read(cx).markdown(cx);
-        let stripped_description = strip_draft_images(&markdown);
-        if !stripped_description.is_empty() {
-            input.description = Some(stripped_description.clone());
+        // The server takes the draft's files and pictures with it.
+        input.draft_id = self.upload_draft.clone();
+        let description = markdown_for_save(markdown);
+        if !description.trim().is_empty() {
+            input.description = Some(description);
         }
-        let staged_images = self.description.read(cx).staged_images(cx);
-        // EXP-335: queued non-image files ride the same post-create window
-        // (cheap Arc clones — the bytes are shared, not copied).
-        let staged_files: Vec<(String, String, std::sync::Arc<Vec<u8>>, bool)> = self
-            .staged_files
-            .iter()
-            .map(|file| {
-                (
-                    file.filename.clone(),
-                    file.content_type.clone(),
-                    file.bytes.clone(),
-                    file.as_file,
-                )
-            })
-            .collect();
 
-        let view = cx.entity().downgrade();
+        let check_first = self.draft_input(cx).filter(|_| self.unanswered);
+        // Strong: the create outlives its card.
+        let view = cx.entity();
         crate::issue_draft::spawn_create(
-            crate::issue_draft::CreateJob {
-                input,
-                markdown,
-                stripped_description,
-                staged_images,
-                staged_files,
-            },
+            input,
+            check_first,
             window,
             cx,
             move |result, window, cx| {
-                let Some(view) = view.upgrade() else {
-                    return;
-                };
                 view.update(cx, |this, cx| match result {
                     // The child is already synced (the create gate waits for
                     // the row), so the host's relations block picks it up on
@@ -298,26 +313,145 @@ impl IssueComposer {
                         cx.emit(IssueComposerEvent::Created);
                         cx.notify();
                     }
-                    // FEED-79: a failed create is the error toast (a create
-                    // can duplicate, so no Retry); the form stays filled.
-                    Err(message) => {
-                        crate::toast::show(
-                            crate::action_error::failed_toast("create", "the sub-issue", Some(message.to_string())),
-                            window,
-                            cx,
-                        );
-                        this.submitting = false;
-                        cx.notify();
+                    Err(failed) => {
+                        this.unanswered = failed.unanswered;
+                        this.create_failed(Some(failed.message.to_string()), window, cx);
                     }
                 });
             },
         );
     }
 
+    /// FEED-79: a failed create is the error toast, the form stays filled. A
+    /// card that is gone has no Create any more: its toast stays and has a
+    /// Retry, unless that could make a second issue.
+    fn create_failed(&mut self, why: Option<String>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.submitting = false;
+        cx.notify();
+        let mut toast = crate::action_error::failed_toast("create", "the sub-issue", why);
+        if self.closed {
+            toast = toast.until_closed();
+            if !self.unanswered || self.upload_draft.is_some() {
+                let view = cx.entity();
+                toast = toast.action(crate::feedback::RETRY, move |window, cx| view.update(cx, |this, cx| this.submit(window, cx)));
+            }
+        }
+        crate::toast::show(toast, window, cx);
+    }
+
+    /// [`Self::upload_draft`]'s row.
+    fn draft_input(&self, cx: &App) -> Option<api::issue_drafts::IssueDraftUpsertInput> {
+        let board_id = self.target_board_id(cx);
+        let team_id = Store::global(cx).collections().boards.read(cx).get(&board_id)?.team_id.clone();
+        let mut draft = api::issue_drafts::IssueDraftUpsertInput::new(self.upload_draft.clone()?, team_id, board_id);
+        draft.title = self.title.read(cx).value().trim().to_string();
+        draft.description = markdown_for_save(self.description.read(cx).markdown(cx));
+        Some(draft)
+    }
+
+    /// The files and pictures go up before the issue exists, onto an issue
+    /// draft (pictures in a new issue's description must belong to one):
+    /// every one is tried. All up = the submit goes on; else nothing is
+    /// created, the form keeps everything and Retry sends only the rest.
+    /// Strong on the view: a submit outlives its card, like the create.
+    fn upload_then_submit(&mut self, uploads: Vec<Upload>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let draft_id = self.upload_draft.get_or_insert_with(api::issue_drafts::new_draft_id).clone();
+        let (Some(draft), Some(trpc), Some(transport)) = (self.draft_input(cx), crate::queries::trpc_client(cx), crate::queries::attachment_transport(cx)) else {
+            self.create_failed(Some("Not signed in.".into()), window, cx);
+            return;
+        };
+        let view = cx.entity();
+        cx.spawn_in(window, async move |_, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    api::issue_drafts::issue_drafts_upsert(&trpc, &draft)?;
+                    let send = |upload: Upload| {
+                        let sent = match &upload {
+                            Upload::Image(image) => transport.upload_draft(&draft_id, &image.filename, &image.content_type, &image.bytes),
+                            Upload::File(file) if file.as_file => transport.upload_draft_as_file(&draft_id, &file.filename, &file.content_type, &file.bytes),
+                            Upload::File(file) => transport.upload_draft(&draft_id, &file.filename, &file.content_type, &file.bytes),
+                        };
+                        (upload, sent)
+                    };
+                    Ok::<_, api::ApiError>(uploads.into_iter().map(send).collect::<Vec<_>>())
+                })
+                .await;
+            let _ = view.update_in(cx, |this, window, cx| this.uploads_done(done, window, cx));
+        })
+        .detach();
+    }
+
+    fn uploads_done(
+        &mut self,
+        done: Result<Vec<(Upload, anyhow::Result<api::attachment_upload::UploadedImage>)>, api::ApiError>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        self.submitting = false;
+        cx.notify();
+        let done = match done {
+            Ok(done) => done,
+            Err(err) => {
+                self.create_failed(crate::action_error::action_error_description(&err), window, cx);
+                return;
+            }
+        };
+        let mut failed = Vec::new();
+        for (upload, sent) in done {
+            match (upload, sent) {
+                (Upload::Image(image), Ok(sent)) => {
+                    self.description.update(cx, |description, cx| description.adopt_uploaded_image(&image, &sent.url, window, cx));
+                }
+                (Upload::File(file), Ok(sent)) => {
+                    if let Some(staged) = self.staged_files.iter_mut().find(|staged| staged.key == file.key) {
+                        staged.uploaded_id = Some(sent.id);
+                    }
+                }
+                (Upload::Image(StagedImage { filename, .. }) | Upload::File(StagedDraftFile { filename, .. }), Err(err)) => {
+                    failed.push(api::attachment_upload::FailedUpload { filename, reason: api::attachment_upload::upload_failure_reason(&err) });
+                }
+            }
+        }
+        if failed.is_empty() {
+            self.submit(window, cx);
+            return;
+        }
+        let view = cx.entity();
+        let retry = move |window: &mut Window, cx: &mut App| view.update(cx, |this, cx| this.submit(window, cx));
+        let mut toast = crate::action_error::failed_uploads(&failed, retry, cx);
+        if self.closed {
+            toast = toast.until_closed();
+        }
+        self.failed_toast = Some(crate::toast::show_dismissible(toast, window, cx));
+    }
+
+    /// The chip's X: one that is up already goes from the draft too.
+    fn remove_staged_file(&mut self, key: u64, cx: &mut gpui::Context<Self>) {
+        let Some(index) = self.staged_files.iter().position(|file| file.key == key) else { return };
+        let file = self.staged_files.remove(index);
+        if let (Some(id), Some(trpc)) = (file.uploaded_id, crate::queries::trpc_client(cx)) {
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(err) = api::attachments::attachments_delete(&trpc, &id) {
+                        log::warn!("[ui] a removed file stays on the draft: {err}");
+                    }
+                })
+                .detach();
+        }
+        cx.notify();
+    }
+
     /// Empty the form for the next child, keeping the composer open and
     /// focused. The property picks reset too — a run of sub-issues does not
-    /// silently inherit the last one's labels.
+    /// silently inherit the last one's labels. A card that is gone has no
+    /// next child, and the focus is somewhere else.
     fn clear(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        self.upload_draft = None;
+        self.unanswered = false;
+        if self.closed {
+            return;
+        }
         self.title.update(cx, |state, cx| {
             state.set_value("", window, cx);
             state.focus(window, cx);
@@ -326,7 +460,11 @@ impl IssueComposer {
             .update(cx, |editor, cx| editor.set_markdown("", window, cx));
         self.draft.update(cx, |draft, cx| draft.reset(cx));
         self.staged_files.clear();
-        self.error = None;
+    }
+
+    /// The host dropped the card for another issue.
+    pub(crate) fn left(&mut self) {
+        self.closed = true;
     }
 
     /// Dismiss the composer. The host tears the view down on
@@ -334,6 +472,24 @@ impl IssueComposer {
     /// (EXP-781) — focus is the host's to place, since it owns the handle the
     /// J/K bindings are scoped to.
     fn cancel(&mut self, cx: &mut gpui::Context<Self>) {
+        self.closed = true;
+        if self.submitting {
+            cx.emit(IssueComposerEvent::Cancelled);
+            return;
+        }
+        // Dismissed: nothing is left for its Retry.
+        if let Some(toast) = self.failed_toast.take() {
+            toast.dismiss(cx);
+        }
+        if let (Some(draft_id), Some(trpc)) = (self.upload_draft.take(), crate::queries::trpc_client(cx)) {
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(err) = api::issue_drafts::issue_drafts_delete(&trpc, &draft_id) {
+                        log::warn!("[ui] the sub-issue's upload draft stays: {err}");
+                    }
+                })
+                .detach();
+        }
         cx.emit(IssueComposerEvent::Cancelled);
     }
 
@@ -357,10 +513,7 @@ impl IssueComposer {
                     let key = file.key;
                     let on_click = Box::new(
                         move |_: &gpui::ClickEvent, _window: &mut Window, cx: &mut App| {
-                            view.update(cx, |this, cx| {
-                                this.staged_files.retain(|staged| staged.key != key);
-                                cx.notify();
-                            });
+                            view.update(cx, |this, cx| this.remove_staged_file(key, cx));
                         },
                     )
                         as Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)>;
@@ -399,18 +552,10 @@ impl IssueComposer {
             })
     }
 
-    /// EXP-586: the error line, else the queued non-image files; with neither
-    /// there is nothing to render at all.
+    /// EXP-586: the queued non-image files; without one there is nothing to
+    /// render at all.
     fn status_line(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
-        match &self.error {
-            // A pick the composer refuses (unreadable, over the cap) is
-            // about the INPUT: the field's own line (FEED-79).
-            Some(error) => Some(crate::action_error::field_error(error.clone(), cx).into_any_element()),
-            None if !self.staged_files.is_empty() => {
-                Some(self.attachment_rail(cx).into_any_element())
-            }
-            None => None,
-        }
+        (!self.staged_files.is_empty()).then(|| self.attachment_rail(cx).into_any_element())
     }
 
     /// The borderless title field. TAB jumps straight into the description
@@ -554,6 +699,119 @@ pub(crate) fn add_sub_issues_button(cx: &mut gpui::App) -> Button {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::image_paste::strip_draft_images;
+    use serde_json::json;
+
+    fn seed<T: sync::ShapeRow + serde::de::DeserializeOwned>(collection: &Entity<sync::Collection<T>>, row: serde_json::Value, cx: &mut App) {
+        let row: T = serde_json::from_value(row).unwrap();
+        collection.update(cx, |c, _| c.seed(row.key(), row));
+    }
+
+    /// The card under an issue, signed in to a closed port: a request fails
+    /// at once and never leaves the machine.
+    fn card(cx: &mut gpui::TestAppContext) -> (Entity<IssueComposer>, &mut gpui::VisualTestContext, tempfile::TempDir) {
+        let dir = crate::test_home::tempdir().unwrap();
+        let data = dir.path().to_path_buf();
+        std::fs::write(
+            data.join("accounts.json"),
+            json!({"accounts": [{"id": "acc", "instanceUrl": "http://127.0.0.1:9", "userId": "u1", "email": "me@example.test", "name": "Me"}]}).to_string(),
+        )
+        .unwrap();
+        let db = data.join("local.sqlite");
+        let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
+        let parent: Issue = serde_json::from_value(json!({"id": "i1", "board_id": "b1", "number": 1, "identifier": "APP-1", "title": "Garden", "status": "backlog"})).unwrap();
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            crate::init(cx);
+            cx.set_global(crate::AuthContext { auth: api::AuthStore::load(data.clone()), client: std::sync::Arc::new(api::AuthClient::new()), data_dir: data });
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+            Store::global(cx).clone().connect_local("acc", &db, rx, cx).unwrap();
+            let c = Store::global(cx).collections().clone();
+            seed(&c.teams, json!({"id": "t1", "name": "One", "slug": "one"}), cx);
+            seed(&c.boards, json!({"id": "b1", "team_id": "t1", "name": "App", "slug": "app", "prefix": "APP", "sort_order": 1}), cx);
+        });
+        cx.run_until_parked();
+        let slot = Rc::new(std::cell::RefCell::new(None));
+        let (_root, vcx) = cx.add_window_view({
+            let slot = slot.clone();
+            move |window, cx| {
+                let view = cx.new(|cx| IssueComposer::inline(&parent, "t1".into(), window, cx));
+                *slot.borrow_mut() = Some(view.clone());
+                gpui_component::Root::new(view, window, cx)
+            }
+        });
+        let view = slot.borrow().clone().expect("the view was built");
+        (view, vcx, dir)
+    }
+
+    /// The state while the one file goes up.
+    fn uploading(view: &Entity<IssueComposer>, cx: &mut gpui::VisualTestContext) -> StagedDraftFile {
+        let file = StagedDraftFile { key: 0, filename: "plan.txt".into(), content_type: "text/plain".into(), bytes: std::sync::Arc::new(vec![1]), as_file: true, uploaded_id: None };
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.title.update(cx, |title, cx| title.set_value("Water it", window, cx));
+                this.staged_files.push(file.clone());
+                this.upload_draft = Some("d1".into());
+                this.submitting = true;
+            })
+        });
+        file
+    }
+
+    /// The card closed while its file goes up: a file that fails is told, and
+    /// its Retry still knows the draft.
+    #[gpui::test]
+    fn a_closed_card_says_which_file_failed(cx: &mut gpui::TestAppContext) {
+        let (view, cx, _dir) = card(cx);
+        let file = uploading(&view, cx);
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.cancel(cx);
+                assert_eq!(this.upload_draft.as_deref(), Some("d1"), "the files are on it");
+                this.uploads_done(Ok(vec![(Upload::File(file), Err(anyhow::anyhow!("Storage is full")))]), window, cx);
+                assert!(this.failed_toast.is_some() && !this.submitting);
+                assert_eq!(this.upload_draft.as_deref(), Some("d1"));
+            })
+        });
+    }
+
+    /// And when they are all up, the issue is created with them. (Here it
+    /// gets no answer, so the next one asks first.)
+    #[gpui::test]
+    fn a_closed_card_creates_its_issue_with_the_files(cx: &mut gpui::TestAppContext) {
+        let (view, cx, _dir) = card(cx);
+        let file = uploading(&view, cx);
+        let up = serde_json::from_value(json!({"id": "a1", "url": "/api/attachments/a1", "filename": "plan.txt"})).unwrap();
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.cancel(cx);
+                this.uploads_done(Ok(vec![(Upload::File(file), Ok(up))]), window, cx);
+                assert!(this.submitting, "the create is on its way");
+                assert_eq!(this.draft_input(cx).map(|draft| draft.id).as_deref(), Some("d1"));
+            })
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| {
+            assert!(!this.submitting && this.unanswered);
+            assert_eq!(this.upload_draft.as_deref(), Some("d1"));
+        });
+    }
+
+    /// Dismissed with nothing under way: the draft goes, and no Retry stays.
+    #[gpui::test]
+    fn a_dismissed_card_leaves_nothing(cx: &mut gpui::TestAppContext) {
+        let (view, cx, _dir) = card(cx);
+        let file = uploading(&view, cx);
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.uploads_done(Ok(vec![(Upload::File(file), Err(anyhow::anyhow!("Storage is full")))]), window, cx);
+                this.cancel(cx);
+                assert!(this.failed_toast.is_none() && this.upload_draft.is_none());
+            })
+        });
+    }
 
     /// The submit contract (moved here from `create_issue_dialog` with the
     /// pipeline, EXP-771): the create call

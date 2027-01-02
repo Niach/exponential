@@ -98,6 +98,12 @@ impl ApiError {
         matches!(self, ApiError::Http { status: 409, .. })
     }
 
+    /// The server may have done it all the same: no answer came, or none that
+    /// says it did not (a gateway's, a broken one).
+    pub fn is_unanswered(&self) -> bool {
+        matches!(self, ApiError::Transport { .. } | ApiError::Decode { .. } | ApiError::Http { status: 500.., .. })
+    }
+
     /// VAPP-235: the server's tRPC error code, read off the HTTP status (tRPC's
     /// own code → status table); `None` = no answer (transport, decode, a
     /// local fault, a stale build). A 401 is `UNAUTHORIZED`.

@@ -520,6 +520,11 @@ pub(crate) struct ChatScreenView {
     upload_teams: std::collections::HashMap<String, String>,
     /// #EXP-2696: an early upload is in flight.
     uploading_early: bool,
+    /// Create was pressed while [`Self::uploading_early`] ran: it goes on
+    /// after, here or (the composer closed) by itself.
+    create_after_upload: crate::sent_issue::AfterUploadSlot,
+    /// The toast about files that did not upload: the next Create takes it down.
+    failed_toast: Option<crate::toast::ShownToast>,
     /// #EXP-2696: the floating composer is expanded.
     expanded: bool,
     /// #EXP-2696: an issue create is in flight.
@@ -614,12 +619,22 @@ impl ChatScreenView {
             // #EXP-2696 (`composerDismiss`): a floating composer closed with
             // content keeps it as the draft and says so.
             cx.on_release(|this, cx| {
-                this.draft.leave(cx);
+                // Its Retry needs the composer.
+                if let Some(toast) = this.failed_toast.take() {
+                    toast.dismiss(cx);
+                }
                 // Escape, close, a click outside: only a composer with
                 // content (text, a title, a file) says "Draft saved"; an
                 // empty one closes silently.
                 let content = this.has_content(cx);
-                let how = if this.sent_away { domain::new_composer::ComposerDismiss::Sent } else { domain::new_composer::ComposerDismiss::Close };
+                // An issue on its way is sent too: what goes wrong says so
+                // itself (`sent_issue`).
+                let sent = this.sent_away || this.creating || this.create_after_upload.borrow().is_some();
+                if content && !sent {
+                    this.leave_uploading(cx);
+                }
+                this.draft.leave(cx);
+                let how = if sent { domain::new_composer::ComposerDismiss::Sent } else { domain::new_composer::ComposerDismiss::Close };
                 if this.in_dialog() && domain::new_composer::composer_dismiss(how, content).toast {
                     cx.defer(crate::new_composer::draft_saved_toast);
                 }
@@ -741,6 +756,8 @@ impl ChatScreenView {
             agent_models: std::collections::HashMap::new(),
             upload_teams: std::collections::HashMap::new(),
             uploading_early: false,
+            create_after_upload: Default::default(),
+            failed_toast: None,
             expanded: false,
             creating: false,
             restored: false,
@@ -2178,7 +2195,7 @@ impl ChatScreenView {
                         crate::action_error::failed_action_with_retry(
                             "upload",
                             "the attachment",
-                            None,
+                            Some(error.clone()),
                             move |window, cx| {
                                 let _ = composer.update(cx, |this, cx| this.send(window, cx));
                             },
@@ -2492,7 +2509,10 @@ impl ChatScreenView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        self.notice = self.images.stage(images, &self.input, window, cx);
+        self.notice = None;
+        for (names, why) in self.images.stage_picks(images, &self.input, window, cx).refused {
+            crate::toast::show(crate::action_error::refused_picks(&names, &why), window, cx);
+        }
         // #EXP-2696: a pick uploads AT ONCE so the draft keeps it by id.
         self.upload_early(window, cx);
         cx.notify();
@@ -3175,8 +3195,8 @@ impl ChatScreenView {
                 .primary()
                 .small()
                 .label(crate::new_composer::create_label())
-                .disabled(title_empty || self.creating || self.issue_board.is_none())
-                .loading(self.creating)
+                .disabled(title_empty || self.creating || self.create_after_upload.borrow().is_some() || self.issue_board.is_none())
+                .loading(self.creating || self.create_after_upload.borrow().is_some())
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_issue(window, cx)))
                 .into_any_element()
         } else {

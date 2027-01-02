@@ -344,15 +344,17 @@ impl HttpAttachmentTransport {
             .header("Accept", "application/json")
             .body(body)
             .send()
-            .map_err(|e| anyhow!("{what} upload failed: {e}"))?;
+            .map_err(|e| {
+                let context = format!("{what} upload failed: {e}");
+                anyhow::Error::new(crate::error::transport_error(e)).context(context)
+            })?;
         // reqwest returns Ok for non-2xx, so the status check is explicit.
         let status = response.status();
         let text = response.text().context("upload response")?;
         if !status.is_success() {
-            return Err(anyhow!(
-                "{what} upload failed: {}",
-                upload_error_message(status, &text)
-            ));
+            let message = upload_error_message(status, &text);
+            let context = format!("{what} upload failed: {message}");
+            return Err(anyhow::Error::new(crate::ApiError::Http { status: status.as_u16(), message }).context(context));
         }
         Ok(text)
     }
@@ -711,7 +713,7 @@ pub fn upload_all<B: AsRef<[u8]>>(
             }
             None => {
                 let image = upload(&job.filename, &job.content_type, job.bytes.as_ref())
-                    .map_err(|err| (resolved.clone(), err.to_string()))?;
+                    .map_err(|err| (resolved.clone(), upload_failure_reason(&err)))?;
                 // The SERVER's sanitized filename is the file line's text.
                 let name = image.filename.clone().unwrap_or(job.filename);
                 resolved.push((job.key, image.id, name));
@@ -719,6 +721,39 @@ pub fn upload_all<B: AsRef<[u8]>>(
         }
     }
     Ok(resolved)
+}
+
+/// A file that did not upload, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailedUpload {
+    pub filename: String,
+    pub reason: String,
+}
+
+/// The sentence a person reads for a failed upload: the server's own, or
+/// that it can't be reached.
+pub fn upload_failure_reason(err: &anyhow::Error) -> String {
+    match err.downcast_ref::<crate::ApiError>() {
+        Some(err) => err.user_message(),
+        None => err.to_string(),
+    }
+}
+
+/// [`upload_all`] that tries EVERY file: what landed (the ones that had
+/// landed before included), and what did not.
+pub fn upload_every<B: AsRef<[u8]>>(
+    jobs: Vec<UploadJob<B>>,
+    upload: impl Fn(&str, &str, &[u8]) -> anyhow::Result<UploadedImage>,
+) -> (Vec<Uploaded>, Vec<FailedUpload>) {
+    let (mut landed, mut failed) = (Vec::with_capacity(jobs.len()), Vec::new());
+    for job in jobs {
+        let filename = job.filename.clone();
+        match upload_all(vec![job], &upload) {
+            Ok(one) => landed.extend(one),
+            Err((_, reason)) => failed.push(FailedUpload { filename, reason }),
+        }
+    }
+    (landed, failed)
 }
 
 /// EXP-1537: why an upload-then-send did not go out. Both arms carry the
@@ -1173,6 +1208,25 @@ mod tests {
             }
             Ok(_) => panic!("expected the failure"),
         }
+    }
+
+    /// Every file is tried: one that fails does not stop the ones behind it.
+    #[test]
+    fn upload_every_tries_all_files_and_names_the_failed_ones() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let (landed, failed) = upload_every(vec![job(1, Some("att-1")), job(2, None), job(3, None)], |filename, _, bytes| {
+            calls.borrow_mut().push(filename.to_string());
+            if filename == "2.png" {
+                return Err(anyhow::Error::new(crate::ApiError::Http { status: 503, message: "Storage is full".into() }).context("image upload failed: Storage is full"));
+            }
+            Ok(uploaded(&format!("att-{}", bytes[0])))
+        });
+        assert_eq!(landed.iter().map(|(key, id, _)| (*key, id.as_str())).collect::<Vec<_>>(), [(1, "att-1"), (3, "att-3")]);
+        assert_eq!(failed, [FailedUpload { filename: "2.png".into(), reason: "Storage is full".into() }]);
+        assert_eq!(calls.into_inner(), ["2.png", "3.png"]);
+        let offline = anyhow::Error::new(crate::ApiError::transport("error sending request for url (https://x)")).context("file upload failed: error sending");
+        assert!(!upload_failure_reason(&offline).contains("url"));
+        assert_eq!(upload_failure_reason(&anyhow!("File is empty")), "File is empty");
     }
 
     /// Wave D: the message = prose, image embeds, then the file lines with

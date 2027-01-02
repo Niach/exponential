@@ -375,6 +375,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let Some(block) = self.focused_edit_target(window, cx) else {
+            // No caret in here (the picker was opened from beside it): at the
+            // end.
+            self.insert_image_paths_at(usize::MAX, vec![path], cx);
             return;
         };
         let (leading, trailing) = block.read_with(cx, |block, _cx| block.paste_image_split());

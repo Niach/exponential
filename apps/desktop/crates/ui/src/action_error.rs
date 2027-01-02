@@ -78,6 +78,52 @@ pub(crate) fn failed_action_with_retry(
     toast::show_in_active_window(toast, cx);
 }
 
+/// `Couldn't upload <name>` (or `<n> files`, a line each) with a `retry` that
+/// sends only those again. The Local desktop has nowhere to send them: no
+/// reason, no Retry.
+pub(crate) fn failed_uploads(
+    files: &[api::attachment_upload::FailedUpload],
+    retry: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Toast {
+    let toast = failed_uploads_named(files, cx);
+    if on_local_desktop(cx) {
+        return toast;
+    }
+    toast.action(crate::feedback::RETRY, retry)
+}
+
+/// [`failed_uploads`] where nothing is left that could send them again.
+pub(crate) fn failed_uploads_named(files: &[api::attachment_upload::FailedUpload], cx: &App) -> Toast {
+    for file in files {
+        log::warn!("[ui] a file did not upload: {}", file.reason);
+    }
+    let local = on_local_desktop(cx);
+    let reason = |file: &api::attachment_upload::FailedUpload| if local { String::new() } else { file.reason.clone() };
+    let files: Vec<_> = files.iter().map(|file| (file.filename.clone(), reason(file))).collect();
+    let (thing, description) = domain::action_error::failed_files(&files);
+    failed_toast("upload", &thing, description)
+}
+
+fn on_local_desktop(cx: &App) -> bool {
+    sync::Store::try_global(cx).is_some() && crate::queries::active_account(cx).is_some_and(|account| account.is_local())
+}
+
+/// Picks a composer did not take: `why` and the files it is about.
+pub(crate) fn refused_picks(names: &[String], why: &str) -> Toast {
+    let (thing, why) = match names {
+        [name] => (name.clone(), why.to_string()),
+        names => (format!("{} files", names.len()), format!("{}: {why}", names.join(", "))),
+    };
+    failed_toast("attach", &thing, Some(why))
+}
+
+/// A picked file the app won't take (too large, empty, unreadable).
+pub(crate) fn failed_attach(path: &std::path::Path, err: &anyhow::Error) -> Toast {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("the file");
+    failed_toast("attach", name, Some(err.to_string()))
+}
+
 /// A LOAD failed: quiet unless `attended` (the person pressed the empty
 /// state's Retry), then `Couldn't load <thing>` + the reason. The empty
 /// state's own Retry stays the way back, so the toast carries none.
@@ -161,6 +207,16 @@ mod tests {
             assert_eq!(Some(title.as_str()), case["title"].as_str());
         }
         assert!(actions >= 4);
+    }
+
+    #[test]
+    fn refused_picks_are_named_with_the_reason() {
+        let toast = |names: &[&str]| {
+            let toast = refused_picks(&names.iter().map(|name| name.to_string()).collect::<Vec<_>>(), "Too large");
+            (toast.title.to_string(), toast.description.unwrap().to_string())
+        };
+        assert_eq!(toast(&["a.png"]), ("Couldn't attach a.png".into(), "Too large".into()));
+        assert_eq!(toast(&["a.png", "b.mov"]), ("Couldn't attach 2 files".into(), "a.png, b.mov: Too large".into()));
     }
 
     #[test]
