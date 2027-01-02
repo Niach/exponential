@@ -8,7 +8,8 @@
     "reset": "Reset",
     "approve": "Approve",
     "remove": "Remove",
-    "waiting": "Waiting for approval"
+    "waiting": "Waiting for approval",
+    "notSent": "Not sent. This device is waiting for approval."
   },
   "icon": "ui-private",
   "code": {
@@ -339,6 +340,7 @@
     "maxWidth": 448,
     "listGap": 12
   },
+  "chat": {},
   "keyMaker": {
     "refusal": "An install waiting for approval makes no chat key",
     "code": "FORBIDDEN"

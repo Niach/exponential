@@ -1762,27 +1762,50 @@ describe(`exponential_attachments_get`, () => {
       sizeBytes: 4,
       storageKey: `k`,
     })
-    h.getObject.mockResolvedValue(bytes(`png!`))
+    // One grey pixel.
+    const png = Buffer.from(
+      `iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==`,
+      `base64`
+    )
+    h.getObject.mockResolvedValue({ Body: { transformToByteArray: async () => new Uint8Array(png) } })
     const result = await tool(`exponential_attachments_get`)({ id: UUID })
     expect(result.isError).toBeFalsy()
     expect(result.content[0]).toMatchObject({
       type: `image`,
       mimeType: `image/png`,
-      data: Buffer.from(`png!`).toString(`base64`),
+      data: png.toString(`base64`),
     })
     const payload = JSON.parse(result.content[1].text!) as Record<
       string,
       unknown
     >
     expect(payload.downloadUrl).toContain(`?token=`)
-    // EXP-854: what was inlined is stated in the payload. These bytes are not
-    // a decodable image, so the bound falls back to the ORIGINAL rather than
-    // dropping the picture (EXP-511) and says so.
+    // EXP-854: what was inlined is stated in the payload.
     expect(payload.inline).toEqual({
       mimeType: `image/png`,
-      bytes: 4,
+      width: 1,
+      height: 1,
+      bytes: png.byteLength,
       downscaled: false,
     })
+  })
+
+  it(`gives the link alone for a picture it does not open`, async () => {
+    membership.getAttachmentTeamContext.mockResolvedValue({
+      teamId: WS,
+      boardId: PROJ,
+      contentType: `image/png`,
+      filename: `shot.png`,
+      sizeBytes: 4,
+      storageKey: `k`,
+    })
+    h.getObject.mockResolvedValue(bytes(`png!`))
+    const result = await tool(`exponential_attachments_get`)({ id: UUID })
+    expect(result.content).toHaveLength(1)
+    const payload = parseOk(result) as Record<string, unknown>
+    expect(payload.downloadUrl).toContain(`?token=`)
+    expect(payload.note).toBe(`This file can't be shown as a picture. Open it with its link.`)
+    expect(payload.inline).toBeUndefined()
   })
 
   it(`inlines small text files next to the URL`, async () => {

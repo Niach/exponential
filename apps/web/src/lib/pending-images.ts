@@ -68,6 +68,8 @@ export interface StagedAttachments {
   fileOverflow: number
   /** Attachments (both kinds) that joined the strip. */
   added: number
+  /** For each picked file: whether it joined the strip. */
+  taken: boolean[]
 }
 
 /** Stages `files` onto `images`, inserting a positional marker for each
@@ -99,6 +101,7 @@ export function stagePendingImages(
     overflow: staged.overflow,
     fileOverflow: staged.fileOverflow,
     added: taking.length,
+    taken: staged.taken,
   }
 }
 

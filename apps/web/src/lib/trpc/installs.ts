@@ -238,7 +238,16 @@ export const installsRouter = router({
           // Serializes one user's registrations, so the cap holds under races.
           await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`installs:${userId}`}))`)
           const [existing] = await tx
-            .select({ id: installs.id, userId: installs.userId, revokedAt: installs.revokedAt, deviceId: installs.deviceId, kind: installs.kind })
+            .select({
+              id: installs.id,
+              userId: installs.userId,
+              revokedAt: installs.revokedAt,
+              deviceId: installs.deviceId,
+              kind: installs.kind,
+              signInId: installs.signInId,
+              registrationSignature: installs.registrationSignature,
+              registrationSignedAt: installs.registrationSignedAt,
+            })
             .from(installs)
             .where(eq(installs.endpointId, input.endpointId))
             .limit(1)
@@ -249,14 +258,32 @@ export const installsRouter = router({
             if (existing.revokedAt) {
               throw new TRPCError({ code: `FORBIDDEN`, message: `This install was revoked` })
             }
+            // A registration that changes which sign-in this install belongs
+            // to must carry a `signedAt` newer than the one stored; the same
+            // sign-in may register again at any time, with any `signedAt`.
+            const prev = existing.registrationSignedAt ? Date.parse(existing.registrationSignedAt) : NaN
+            const sameSignIn = fields.signInId === existing.signInId
+            const advances = !Number.isFinite(prev) || at > prev
+            if (!sameSignIn && !advances) {
+              throw bad(`This registration is older than the one on file for this device`)
+            }
             // #EXP-2161: an ordinary install never becomes a space's (its
             // approvals are about another key class), nor the other way.
             if ((existing.kind === SPACE_INSTALL_KIND) !== (space !== null) || (space && existing.deviceId !== space.spaceId)) {
               throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_INSTALL_REFUSAL })
             }
+            // The stored signature and its `signedAt` only ever move forward:
+            // a same-sign-in registration with an equal or older time is
+            // accepted but keeps the one on file, so it cannot lower the bar a
+            // later change of sign-in must clear.
+            const keepStored = !advances
             await tx
               .update(installs)
-              .set({ ...fields, lastSeenAt: new Date() })
+              .set({
+                ...fields,
+                ...(keepStored ? { registrationSignature: existing.registrationSignature, registrationSignedAt: existing.registrationSignedAt } : {}),
+                lastSeenAt: new Date(),
+              })
               .where(eq(installs.id, existing.id))
             // #EXP-1951: off its device, it no longer reads that device's trees.
             if (existing.deviceId && existing.deviceId !== deviceRowId) {

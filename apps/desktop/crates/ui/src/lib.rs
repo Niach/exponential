@@ -144,6 +144,7 @@ mod issue_move;
 mod issue_rail;
 mod issue_chip;
 mod issue_composer;
+mod sent_issue;
 mod issue_draft;
 mod issue_draft_screen;
 mod draft_editor;
@@ -258,6 +259,7 @@ mod pr_rows;
 mod queries;
 mod repo_resolver;
 mod repo_scope;
+mod reset;
 mod resize_edge;
 // EXP-746: the ONE agent-run row (EXP-1294: the rail's Running rows).
 mod run_rows;
@@ -456,6 +458,7 @@ pub use update::check_for_updates;
 pub use session::{follow_expired_sign_ins, 
     bootstrap as bootstrap_session, sign_out_active, upgrade_required_handler, AuthContext,
 };
+pub use reset::finish as finish_reset;
 pub use session_holder::follow_accounts;
 pub use session_registry::install_end_observer as install_session_end_observer;
 pub use shell::Shell;

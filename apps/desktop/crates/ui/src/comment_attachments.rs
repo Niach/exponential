@@ -127,7 +127,7 @@ pub(crate) fn upload_pending_attachments(
         )| transport.upload(issue_id, &filename, &content_type, &bytes));
         match result {
             Ok(row) => uploaded.push((item.key, row.id)),
-            Err(error) => return (uploaded, Some(error.to_string())),
+            Err(error) => return (uploaded, Some(api::attachment_upload::upload_failure_reason(&error))),
         }
     }
     (uploaded, None)

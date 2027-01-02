@@ -524,6 +524,14 @@ fn shown(event: &ActivityEvent) -> (String, bool) {
     (text, partial)
 }
 
+/// An option as an ARC shows it: `label: what is said about it`.
+pub(crate) fn option_row(label: &str, about: &str) -> String {
+    arc_core::whole::plain_spaces(&match about.trim() {
+        "" => label.to_string(),
+        about => format!("{label}: {about}"),
+    })
+}
+
 /// What `option` says beside its label.
 fn about(option: &QuestionOption) -> String {
     let words = option.description.as_deref().unwrap_or_default().trim();

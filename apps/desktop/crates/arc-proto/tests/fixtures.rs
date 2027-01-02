@@ -1773,6 +1773,31 @@ fn voice_wire() -> Value {
                 Sealed::Command(Command::AppsChoose { arc: ARC_KEY, ids: vec![] }),
             ),
             v("devices.changed", json!({"t": "devices.changed"}), Sealed::Command(Command::DevicesChanged)),
+            v(
+                "pictures.web",
+                json!({"t": "pictures.web", "on": true, "at": 1_800_000_000}),
+                Sealed::Command(Command::PicturesWeb { on: true, at: 1_800_000_000 }),
+            ),
+            v(
+                "agent.sign_in: another login",
+                json!({"t": "agent.sign_in", "id": SIGN_IN, "who": "codex"}),
+                Sealed::Command(Command::AgentSignIn { id: SIGN_IN.into(), who: "codex".into(), account: None }),
+            ),
+            v(
+                "agent.sign_in: one that is signed out",
+                json!({"t": "agent.sign_in", "id": SIGN_IN, "who": "claude", "account": "0a1b2c3d"}),
+                Sealed::Command(Command::AgentSignIn { id: SIGN_IN.into(), who: "claude".into(), account: Some("0a1b2c3d".into()) }),
+            ),
+            v(
+                "agent.sign_in.code",
+                json!({"t": "agent.sign_in.code", "id": SIGN_IN, "code": "abc#xyz"}),
+                Sealed::Command(Command::AgentSignInCode { id: SIGN_IN.into(), code: "abc#xyz".into() }),
+            ),
+            v(
+                "agent.sign_in.cancel",
+                json!({"t": "agent.sign_in.cancel", "id": SIGN_IN}),
+                Sealed::Command(Command::AgentSignInCancel { id: SIGN_IN.into() }),
+            ),
         ],
         "endpoint_to_phone": [
             v(
@@ -1843,6 +1868,17 @@ fn voice_wire() -> Value {
             apps_info("showing on an ARC", true, Some(ARC_KEY), None),
             apps_info("in no ARC's list", true, None, Some(&[])),
             apps_info("in an ARC's list", true, None, Some(&[ARC_KEY])),
+            v(
+                "pictures.web",
+                json!({"t": "pictures.web", "on": false, "at": 1_800_000_060}),
+                Sealed::Event(Event::PicturesWeb { on: false, at: 1_800_000_060 }),
+            ),
+            sign_in_info("starting", None, None, None),
+            sign_in_info("page", Some("https://claude.ai/oauth/authorize?code=true&state=xyz"), None, None),
+            sign_in_info("page", Some("https://auth.openai.com/codex/device"), Some("ABCD-12345"), None),
+            sign_in_info("checking", None, None, None),
+            sign_in_info("done", None, None, None),
+            sign_in_info("failed", None, None, Some("expired")),
         ],
     })
 }
@@ -1851,6 +1887,30 @@ fn voice_vector(name: &str, fields: Value, s: Sealed) -> Value {
     let b = arc_proto::voice_wire::encode(&s).unwrap();
     assert_eq!(arc_proto::voice_wire::decode(&b).unwrap(), s);
     json!({ "name": name, "fields": fields, "bytes": h(b) })
+}
+
+/// A sign-in's id in the `agent.sign_in*` vectors.
+const SIGN_IN: &str = "5f0c6a1e9b7d4c32a8e15b60d94f7c21";
+
+fn sign_in_info(state: &str, url: Option<&str>, code: Option<&str>, reason: Option<&str>) -> Value {
+    let mut fields = json!({"t": "agent.sign_in.info", "id": SIGN_IN, "state": state});
+    for (key, value) in [("url", url), ("code", code), ("reason", reason)] {
+        if let Some(value) = value {
+            fields[key] = value.into();
+        }
+    }
+    let name = match code {
+        Some(_) => format!("agent.sign_in.info: {state}, with a code to type there"),
+        None => format!("agent.sign_in.info: {state}"),
+    };
+    let info = Event::AgentSignInInfo {
+        id: SIGN_IN.into(),
+        state: state.into(),
+        url: url.map(Into::into),
+        code: code.map(Into::into),
+        reason: reason.map(Into::into),
+    };
+    voice_vector(&name, fields, Sealed::Event(info))
 }
 
 /// An ARC's ed25519 key in the `apps.*` vectors.

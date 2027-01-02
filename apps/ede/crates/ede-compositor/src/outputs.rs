@@ -33,6 +33,8 @@ pub struct OutputChange {
     /// #EDE-318: `true` makes it the primary output, `false` hands that
     /// back to the first one.
     pub primary: Option<bool>,
+    /// #AOS-22: switched on or off ([`crate::outputs_off`]).
+    pub enabled: Option<bool>,
 }
 
 /// An output whose transform is the backend's own (the winit window's GL
@@ -46,6 +48,14 @@ pub struct OnPrimary;
 /// The output the person made primary ([`Ede::primary_output`]).
 #[derive(Default)]
 struct Primary(Mutex<bool>);
+
+/// `output` goes off (#AOS-22): one that comes back is the primary one only
+/// when it is made so again, which moves the taskbar with it.
+pub(crate) fn unmark_primary(output: &Output) {
+    if let Some(p) = output.user_data().get::<Primary>() {
+        *p.0.lock().unwrap() = false;
+    }
+}
 
 fn is_marked_primary(output: &Output) -> bool {
     output.user_data().get::<Primary>().is_some_and(|p| *p.0.lock().unwrap())
@@ -70,6 +80,14 @@ pub fn transform_of(output: &Output) -> Option<&'static str> {
     Some(output.current_transform()).filter(|t| *t != Transform::Normal).map(crate::config::transform_name)
 }
 
+/// The mode `refresh` (mHz) means among those of one size. Settings and the
+/// file write "60" for 59.94 and 60.00 alike: the screen's `preferred` one
+/// is meant where both fit, else the nearest.
+pub(crate) fn nearest_mode(modes: Vec<Mode>, preferred: Option<Mode>, refresh: i32) -> Option<Mode> {
+    let off = |m: &Mode| (m.refresh - refresh).abs();
+    modes.into_iter().filter(|m| off(m) < 500).min_by_key(|m| (Some(*m) != preferred, off(m)))
+}
+
 impl Ede {
     pub fn output_named(&self, name: &str) -> Option<Output> {
         self.desk.space.outputs().find(|o| o.name() == name).cloned()
@@ -83,11 +101,42 @@ impl Ede {
         if refresh == 0 {
             return modes.first().copied();
         }
-        modes.into_iter().find(|m| (m.refresh - refresh).abs() < 500)
+        nearest_mode(modes, output.preferred_mode(), refresh)
     }
 
     /// Applies `change` to the output called `name`.
     pub fn set_output(&mut self, name: &str, change: &OutputChange) -> Result<(), String> {
+        // Before anything changes: a refused request changes nothing.
+        if change.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
+            return Err("scale must be between 0.5 and 4".into());
+        }
+        let off = self.outputs_off.output(name).cloned();
+        if let (Some(output), Some(mode), Some(true)) = (&off, change.mode, change.enabled) {
+            Self::known_mode(output, mode)?;
+        }
+        // #AOS-22: on first, then the rest applies to it. One that is off
+        // takes nothing else.
+        let place = change.enabled.filter(|on| *on).and_then(|_| self.place_when_on(name)).map(|r| (r.loc.x, r.loc.y));
+        if let Some(on) = change.enabled {
+            self.switch_output(name, on)?;
+            if !on {
+                return Ok(());
+            }
+        }
+        let done = self.change_output(name, &OutputChange { position: change.position.or(place), ..change.clone() });
+        if done.is_err() && off.is_some() && change.enabled == Some(true) {
+            let _ = self.switch_output(name, false);
+        }
+        done
+    }
+
+    fn known_mode(output: &Output, wanted: (i32, i32, i32)) -> Result<Mode, String> {
+        Self::find_mode(output, wanted).ok_or_else(|| format!("{} has no mode {}x{}@{}", output.name(), wanted.0, wanted.1, wanted.2 as f64 / 1000.0))
+    }
+
+    /// The output is on.
+    fn change_output(&mut self, name: &str, change: &OutputChange) -> Result<(), String> {
+        let position = change.position;
         let output = self.output_named(name).ok_or_else(|| format!("no output {name}"))?;
         // The winit window's output says it is upright: upright is no
         // change, any rotation is refused.
@@ -96,14 +145,10 @@ impl Ede {
         if fixed && transform.is_some() {
             return Err(format!("{name} cannot rotate (a nested window)"));
         }
-        // Before anything changes: a refused request changes nothing.
-        if change.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
-            return Err("scale must be between 0.5 and 4".into());
-        }
         let sealed = self.sealed_places();
         let before = self.laid_out();
         if let Some(wanted) = change.mode {
-            let mode = Self::find_mode(&output, wanted).ok_or_else(|| format!("{name} has no mode {}x{}@{}", wanted.0, wanted.1, wanted.2 as f64 / 1000.0))?;
+            let mode = Self::known_mode(&output, wanted)?;
             if output.current_mode() != Some(mode) {
                 match self.set_mode.as_mut() {
                     Some(set) => set(&output, mode)?,
@@ -117,10 +162,10 @@ impl Ede {
         if let Some(t) = transform.filter(|t| *t != output.current_transform()) {
             output.change_current_state(None, Some(t), None, None);
         }
-        if let Some(at) = change.position {
+        if let Some(at) = position {
             pin_position(&output, at.into());
         }
-        let at = change.position.map(Into::into).or_else(|| self.desk.space.output_geometry(&output).map(|g| g.loc)).unwrap_or_default();
+        let at = position.map(Into::into).or_else(|| self.desk.space.output_geometry(&output).map(|g| g.loc)).unwrap_or_default();
         self.desk.space.map_output(&output, at);
         // #EDE-139: the rest close ranks and every window stays on its
         // output (tiled and fullscreen ones fill it again); all of them
@@ -216,7 +261,10 @@ impl Ede {
     /// window fits it (it may be smaller than the one before).
     pub(crate) fn first_output_back(&mut self, output: &Output) {
         self.rehome_primary_layers(output);
+        // What another screen takes back is still its own (#AOS-22).
+        let left = self.windows_still_left();
         self.relayout(&[]);
+        self.windows_left(left);
     }
 
     /// The pointer never stays where no output is (its screen went away or
@@ -365,11 +413,12 @@ impl Ede {
         }
     }
 
-    /// Where `output` stays whatever the others do: `[[outputs]]`
-    /// `position`, else one `set_output` gave it.
-    fn pinned_position(&self, output: &Output) -> Option<Point<i32, Logical>> {
-        let configured = self.config.output(&output.name()).and_then(|s| s.position).map(|[x, y]| Point::from((x, y)));
-        configured.or_else(|| output.user_data().get::<SetPosition>().and_then(|p| *p.0.lock().unwrap()))
+    /// Where `output` stays whatever the others do: the one
+    /// `set_output` gave it last (a config reload gives it the file's), else
+    /// `[[outputs]]` `position`.
+    pub(crate) fn pinned_position(&self, output: &Output) -> Option<Point<i32, Logical>> {
+        let set = output.user_data().get::<SetPosition>().and_then(|p| *p.0.lock().unwrap());
+        set.or_else(|| self.config.output(&output.name()).and_then(|s| s.position).map(|[x, y]| Point::from((x, y))))
     }
 
     /// Re-applies every `[[outputs]]` entry (a config reload).
@@ -384,6 +433,7 @@ impl Ede {
                 // The nested window keeps its own (said once at start).
                 transform: settings.parsed_transform().filter(|_| self.output_named(&name).is_some_and(|o| o.user_data().get::<FixedTransform>().is_none())),
                 primary: settings.primary.then_some(true),
+                enabled: None,
             };
             if let Err(e) = self.set_output(&name, &change) {
                 tracing::warn!("output {name}: {e}");

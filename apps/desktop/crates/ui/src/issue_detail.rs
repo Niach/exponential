@@ -715,8 +715,10 @@ impl IssueDetailView {
         self.editor_issue = None;
         self.synced_title = String::new();
         // EXP-760: the composer files onto the OUTGOING issue — it must not
-        // survive the swap.
-        self.sub_issue_composer = None;
+        // survive the swap (one that is being created goes on by itself).
+        if let Some((composer, _)) = self.sub_issue_composer.take() {
+            composer.update(cx, |composer, _| composer.left());
+        }
         // The files rail's transient state belongs to the OUTGOING issue —
         // a pending upload row or a busy marker must never leak onto the
         // incoming one (the in-flight requests themselves keep running and
@@ -991,9 +993,7 @@ impl IssueDetailView {
                         return;
                     };
                     view.update(cx, |view, cx| {
-                        for path in paths {
-                            view.start_file_upload(issue_id.clone(), path, as_file, window, cx);
-                        }
+                        view.start_file_uploads(issue_id.clone(), paths, as_file, window, cx);
                     });
                 })
             },
@@ -1503,93 +1503,122 @@ impl IssueDetailView {
                 return;
             };
             this.update_in(cx, |this, window, cx| {
-                for path in paths {
-                    this.start_file_upload(issue_id.clone(), path, true, window, cx);
-                }
+                this.start_file_uploads(issue_id, paths, true, window, cx);
             })
             .ok();
         })
         .detach();
     }
 
-    /// Stage one picked path and upload it in the background. The 50 MB read
-    /// happens off the foreground too (a big file would otherwise freeze the
-    /// window before the row even appears). EXP-1247: a FILE button's pick
-    /// (`as_file`) uploads with the marker and stays a Files row whatever its
-    /// type; otherwise (a drop) an inline image lands INLINE at the bottom of
-    /// the description (EXP-316) and video/audio as a standalone link
-    /// paragraph there (EXP-824).
-    fn start_file_upload(
+    /// Stage picked files and upload them in the background, one by one. The
+    /// 50 MB reads happen off the foreground too (a big file would otherwise
+    /// freeze the window before the row even appears). EXP-1247: a FILE
+    /// button's pick (`as_file`) uploads with the marker and stays a Files row
+    /// whatever its type; otherwise (a drop) an inline image lands INLINE at
+    /// the bottom of the description (EXP-316) and video/audio as a standalone
+    /// link paragraph there (EXP-824).
+    ///
+    /// Every file is tried. What did not upload leaves the list and is ONE
+    /// toast, which stays (nothing else holds those picks): Retry sends them
+    /// again. Strong on the view, so an upload that fails says so wherever the
+    /// person is by then.
+    fn start_file_uploads(
         &mut self,
         issue_id: String,
-        path: PathBuf,
+        picks: Vec<PathBuf>,
         as_file: bool,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        let key = self.next_pending_file_key;
-        self.next_pending_file_key += 1;
-        let filename = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("file")
-            .to_string();
-        self.pending_files.push(PendingFileUpload {
-            key,
-            filename,
-            uploaded_id: None,
-        });
-        cx.notify();
-
         let Some(transport) = queries::attachment_transport(cx) else {
-            self.fail_pending_file(key, "Not signed in".into(), cx);
+            crate::action_error::failed_action("upload", "the file", Some("Not signed in".into()), cx);
             return;
         };
-        let upload_issue = issue_id.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let (filename, content_type, bytes) =
-                        crate::markdown::read_any_file(&path)?;
-                    // One upload route for all; the embed only routes the
-                    // RESULT — an inline image or media file joins the
-                    // description, every other type stays a Files row.
-                    let embed = crate::issue_files::description_embed_for(&content_type, as_file);
-                    let uploaded = if as_file {
-                        transport.upload_as_file(&upload_issue, &filename, &content_type, &bytes)
-                    } else {
-                        transport.upload(&upload_issue, &filename, &content_type, &bytes)
-                    };
-                    uploaded.map(|uploaded| (uploaded, embed))
-                })
-                .await;
-            this.update_in(cx, |this, window, cx| match result {
-                Ok((uploaded, Some(embed))) => {
-                    // The file is part of the description now — the pending
-                    // Files row has nothing to wait for.
-                    this.pending_files.retain(|pending| pending.key != key);
-                    let fragment =
-                        description_fragment(embed, uploaded.filename.as_deref(), &uploaded.url);
-                    this.append_to_description(issue_id, fragment, window, cx);
-                    cx.notify();
+        let picks: Vec<(u64, PathBuf)> = picks
+            .into_iter()
+            .map(|path| {
+                let key = self.next_pending_file_key;
+                self.next_pending_file_key += 1;
+                let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or("file").to_string();
+                // A Retry may come once the page shows another issue.
+                if self.issue_id.as_deref() == Some(issue_id.as_str()) {
+                    self.pending_files.push(PendingFileUpload { key, filename, uploaded_id: None });
                 }
-                Ok((uploaded, None)) => {
-                    if let Some(pending) = this
-                        .pending_files
-                        .iter_mut()
-                        .find(|pending| pending.key == key)
-                    {
-                        pending.uploaded_id = Some(uploaded.id);
-                    }
-                    cx.notify();
-                }
-                Err(error) => {
-                    log::warn!("[ui] file upload failed: {error}");
-                    this.fail_pending_file(key, SharedString::from(error.to_string()), cx);
-                }
+                (key, path)
             })
-            .ok();
+            .collect();
+        cx.notify();
+        let view = cx.entity();
+        cx.spawn_in(window, async move |_, cx| {
+            let (mut failed, mut again) = (Vec::new(), Vec::new());
+            for (key, path) in picks {
+                let (transport, upload_issue, picked) = (transport.clone(), issue_id.clone(), path.clone());
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let (filename, content_type, bytes) = match crate::markdown::read_any_file(&picked) {
+                            Ok(read) => read,
+                            Err(error) => return Err((true, error)),
+                        };
+                        // One upload route for all; the embed only routes the
+                        // RESULT — an inline image or media file joins the
+                        // description, every other type stays a Files row.
+                        let embed = crate::issue_files::description_embed_for(&content_type, as_file);
+                        let uploaded = if as_file {
+                            transport.upload_as_file(&upload_issue, &filename, &content_type, &bytes)
+                        } else {
+                            transport.upload(&upload_issue, &filename, &content_type, &bytes)
+                        };
+                        uploaded.map(|uploaded| (uploaded, embed)).map_err(|error| (false, error))
+                    })
+                    .await;
+                let issue_id = issue_id.clone();
+                let refused = view.update_in(cx, |this, window, cx| {
+                    cx.notify();
+                    match result {
+                        Ok((uploaded, Some(embed))) => {
+                            // The file is part of the description now — the
+                            // pending Files row has nothing to wait for.
+                            this.pending_files.retain(|pending| pending.key != key);
+                            let fragment = description_fragment(embed, uploaded.filename.as_deref(), &uploaded.url);
+                            this.append_to_description(issue_id, fragment, window, cx);
+                            None
+                        }
+                        Ok((uploaded, None)) => {
+                            if let Some(pending) = this.pending_files.iter_mut().find(|pending| pending.key == key) {
+                                pending.uploaded_id = Some(uploaded.id);
+                            }
+                            None
+                        }
+                        // It can't be taken (too large, empty): no Retry.
+                        Err((true, error)) => {
+                            this.pending_files.retain(|pending| pending.key != key);
+                            crate::toast::show(crate::action_error::failed_attach(&path, &error), window, cx);
+                            None
+                        }
+                        Err((false, error)) => {
+                            this.pending_files.retain(|pending| pending.key != key);
+                            Some(api::attachment_upload::FailedUpload {
+                                filename: path.file_name().and_then(|name| name.to_str()).unwrap_or("file").to_string(),
+                                reason: api::attachment_upload::upload_failure_reason(&error),
+                            })
+                        }
+                    }
+                });
+                if let Ok(Some(file)) = refused {
+                    failed.push(file);
+                    again.push(path);
+                }
+            }
+            if failed.is_empty() {
+                return;
+            }
+            let _ = cx.update(|window, cx| {
+                let retry = move |window: &mut Window, cx: &mut App| {
+                    view.update(cx, |this, cx| this.start_file_uploads(issue_id.clone(), again.clone(), as_file, window, cx));
+                };
+                crate::toast::show(crate::action_error::failed_uploads(&failed, retry, cx).until_closed(), window, cx);
+            });
         })
         .detach();
     }
@@ -1644,13 +1673,6 @@ impl IssueDetailView {
         }
         *self.last_saved_description.borrow_mut() = next.clone();
         spawn_description_save(&self.unechoed_saves, &issue_id, &next, cx);
-    }
-
-    /// FEED-79: a failed upload leaves the list and is the error toast.
-    fn fail_pending_file(&mut self, key: u64, message: SharedString, cx: &mut gpui::Context<Self>) {
-        self.pending_files.retain(|pending| pending.key != key);
-        crate::action_error::failed_action("upload", "the file", Some(message.to_string()), cx);
-        cx.notify();
     }
 
     /// "Open": fetch the bytes through the auth-gated transport into a

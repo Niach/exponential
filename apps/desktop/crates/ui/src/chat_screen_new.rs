@@ -491,28 +491,47 @@ impl ChatScreenView {
         if !description.is_empty() {
             input.description = Some(description.clone());
         }
-        // The uploads that landed in the board's team are claimed by id
-        // (`issues.create({attachmentIds})`); the rest upload after it.
-        let board_team = self.issue_team(cx);
-        let mut claimed = Vec::new();
-        let mut staged_files = Vec::new();
-        for item in self.images.items() {
-            let fits = item.uploaded_id.as_ref().is_some_and(|id| board_team.is_some() && self.upload_teams.get(id) == board_team.as_ref());
-            match item.uploaded_id.clone().filter(|_| fits) {
-                Some(id) => claimed.push(id),
-                None => staged_files.push((item.filename.clone(), item.content_type.clone(), std::sync::Arc::new(item.preview.bytes.clone()), true)),
+        if let Some(toast) = self.failed_toast.take() {
+            toast.dismiss(cx);
+        }
+        let sent = self.sent_issue(Some(input.clone()), cx);
+        // Every file goes up first, into the board's team, and the create
+        // claims them by id: one that fails leaves nothing created.
+        if self.uploading_early {
+            let team_id = self.issue_team(cx).unwrap_or_default();
+            let mut jobs = self.images.jobs();
+            for job in &mut jobs {
+                job.uploaded_id = job.uploaded_id.take().filter(|id| self.upload_teams.get(id) == Some(&team_id));
+            }
+            *self.create_after_upload.borrow_mut() = Some(crate::sent_issue::AfterUpload { sent, team_id, jobs });
+            cx.notify();
+            return;
+        }
+        if let Some(team) = self.issue_team(cx) {
+            let teams = self.upload_teams.clone();
+            self.images.forget_uploads(|id| teams.get(id) == Some(&team));
+            if self.images.items().iter().any(|item| item.uploaded_id.is_none()) {
+                self.upload_then_create(team, sent, window, cx);
+                return;
             }
         }
-        input.attachment_ids = (!claimed.is_empty()).then_some(claimed);
+        input.attachment_ids = Some(self.images.uploaded_ids()).filter(|ids| !ids.is_empty());
         self.creating = true;
         cx.notify();
         let view = cx.entity().downgrade();
         crate::issue_draft::spawn_create(
-            crate::issue_draft::CreateJob { input, markdown: description.clone(), stripped_description: description, staged_images: Vec::new(), staged_files },
+            input,
+            None,
             window,
             cx,
             move |result, window, cx| {
-                let Some(view) = view.upgrade() else { return };
+                let Some(view) = view.upgrade() else {
+                    match result {
+                        Ok(_) => sent.created(&[], cx),
+                        Err(failed) => sent.not_created(crate::action_error::failed_toast("create", "the issue", Some(failed.message.to_string())), cx),
+                    }
+                    return;
+                };
                 view.update(cx, |this, cx| {
                     this.creating = false;
                     match result {
@@ -528,14 +547,86 @@ impl ChatScreenView {
                                 window.dispatch_action(Box::new(crate::actions::OpenIssue { issue_id }), cx);
                             }
                         }
-                        Err(message) => {
-                            crate::toast::show(crate::action_error::failed_toast("create", "the issue", Some(message.to_string())), window, cx);
+                        Err(failed) => {
+                            crate::toast::show(crate::action_error::failed_toast("create", "the issue", Some(failed.message.to_string())), window, cx);
                         }
                     }
                     cx.notify();
                 });
             },
         );
+    }
+
+    fn sent_issue(&self, input: Option<api::issues::IssuesCreateInput>, cx: &App) -> crate::sent_issue::SentIssue {
+        crate::sent_issue::SentIssue {
+            input,
+            key: self.draft.key().unwrap_or_default().to_string(),
+            team_id: self.draft.team_id().unwrap_or_default().to_string(),
+            text: self.input.read(cx).value().to_string(),
+            state: self.draft_state(cx),
+        }
+    }
+
+    /// The composer goes away as a draft while its files go up: they end in
+    /// the draft, and one that fails is named.
+    pub(super) fn leave_uploading(&mut self, cx: &mut App) {
+        if !self.uploading_early || !self.restored || self.draft.key().is_none() {
+            return;
+        }
+        let Some(team_id) = self.upload_team(cx) else { return };
+        let sent = self.sent_issue(None, cx);
+        self.draft.set_state(&sent.text, sent.state.clone(), cx);
+        *self.create_after_upload.borrow_mut() = Some(crate::sent_issue::AfterUpload { sent, team_id, jobs: self.images.jobs() });
+    }
+
+    /// Where a file uploads to: the Issue tab's board's team, else the
+    /// send's.
+    fn upload_team(&self, cx: &App) -> Option<String> {
+        if self.on_issue_tab(cx) { self.issue_team(cx) } else { self.send_team(cx) }
+    }
+
+    /// [`Self::create_issue`]'s files: every one is tried. All up = the
+    /// create goes on; else nothing is created, the composer keeps
+    /// everything and Retry sends only the rest.
+    fn upload_then_create(&mut self, team_id: String, sent: crate::sent_issue::SentIssue, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(transport) = queries::attachment_transport(cx) else {
+            crate::action_error::failed_action("create", "the issue", Some("Not signed in.".into()), cx);
+            return;
+        };
+        let jobs = self.images.jobs();
+        self.creating = true;
+        cx.notify();
+        let upload_team = team_id.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (landed, failed) = cx
+                .background_executor()
+                .spawn(async move {
+                    composer_images::upload_every(jobs, |filename, content_type, bytes| transport.upload_team_session_file(&upload_team, filename, content_type, bytes))
+                })
+                .await;
+            let alive = this.update_in(cx, |this, window, cx| {
+                this.creating = false;
+                this.images.note_uploaded(&landed);
+                this.upload_teams.extend(landed.iter().map(|(_, id, _)| (id.clone(), team_id.clone())));
+                this.save_state(cx);
+                if failed.is_empty() {
+                    this.create_issue(window, cx);
+                } else {
+                    let view = cx.entity().downgrade();
+                    let retry = move |window: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |this, cx| this.create_issue(window, cx));
+                    };
+                    let toast = crate::action_error::failed_uploads(&failed, retry, cx);
+                    this.failed_toast = Some(crate::toast::show_dismissible(toast, window, cx));
+                }
+                cx.notify();
+            });
+            // The composer closed under the uploads.
+            if alive.is_err() {
+                sent.create(landed, failed, cx).await;
+            }
+        })
+        .detach();
     }
 
     // ── the draft ─────────────────────────────────────────────────────────
@@ -693,6 +784,10 @@ impl ChatScreenView {
     pub(super) fn discard(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.images = PendingImages::default();
+        if let Some(toast) = self.failed_toast.take() {
+            toast.dismiss(cx);
+        }
+        self.create_after_upload.take();
         self.upload_teams.clear();
         self.clear_subject(cx);
         self.discard_draft(window, cx);
@@ -1063,8 +1158,7 @@ impl ChatScreenView {
         if self.uploading_early {
             return;
         }
-        let team = if self.on_issue_tab(cx) { self.issue_team(cx) } else { self.send_team(cx) };
-        let Some(team_id) = team else { return };
+        let Some(team_id) = self.upload_team(cx) else { return };
         let jobs = self.images.jobs();
         let fresh: Vec<u64> = jobs.iter().filter(|job| job.uploaded_id.is_none()).map(|job| job.key).collect();
         if fresh.is_empty() {
@@ -1074,27 +1168,29 @@ impl ChatScreenView {
         self.uploading_early = true;
         cx.notify();
         let upload_team = team_id.clone();
+        let create_after = self.create_after_upload.clone();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    composer_images::upload_all(jobs, |filename, content_type, bytes| transport.upload_team_session_file(&upload_team, filename, content_type, bytes))
+                    composer_images::upload_every(jobs, |filename, content_type, bytes| transport.upload_team_session_file(&upload_team, filename, content_type, bytes))
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let alive = this.update_in(cx, |this, window, cx| {
                 this.uploading_early = false;
-                let (resolved, failed) = match &outcome {
-                    Ok(resolved) => (resolved.as_slice(), None),
-                    Err((resolved, error)) => (resolved.as_slice(), Some(error.clone())),
-                };
+                let (resolved, failed) = &outcome;
                 this.images.note_uploaded(resolved);
                 for (key, id, _) in resolved {
                     if fresh.contains(key) {
                         this.upload_teams.insert(id.clone(), team_id.clone());
                     }
                 }
-                if let Some(error) = failed {
-                    log::warn!("[ui] new composer early upload failed: {error}");
+                // Create was pressed meanwhile: it takes what landed and
+                // sends the rest, and says so when that fails.
+                if this.create_after_upload.take().is_some() {
+                    this.create_issue(window, cx);
+                } else if let Some(file) = failed.first() {
+                    log::warn!("[ui] new composer early upload failed: {}", file.reason);
                 } else {
                     // A file staged while this ran goes up next.
                     this.upload_early(window, cx);
@@ -1102,6 +1198,10 @@ impl ChatScreenView {
                 this.save_state(cx);
                 cx.notify();
             });
+            let after = create_after.take();
+            if let (true, Some(after)) = (alive.is_err(), after) {
+                after.go_on(&team_id, &outcome.0, cx).await;
+            }
         })
         .detach();
     }

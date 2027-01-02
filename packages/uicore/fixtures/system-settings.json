@@ -38,7 +38,7 @@
       "category": "appearance",
       "icon": "sparkles",
       "keywords": "effects, window",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "font-selection",
@@ -62,7 +62,7 @@
       "category": "preferences",
       "icon": "eye",
       "keywords": "magnifier, talk, access, zoom, keys, contrast",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "account-details",
@@ -79,7 +79,7 @@
       "category": "preferences",
       "icon": "puzzle",
       "keywords": "applet",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "date-and-time",
@@ -95,7 +95,8 @@
       "category": "preferences",
       "icon": "layout-grid",
       "keywords": "desklet, desktop, slideshow",
-      "kind": "later"
+      "kind": "module",
+      "opens": "desktop"
     },
     {
       "id": "desktop",
@@ -133,9 +134,9 @@
       "id": "input-method",
       "name": "Input Method",
       "category": "preferences",
-      "icon": "a-large-small",
+      "icon": "keyboard",
       "keywords": "input, method, ime, chinese, japanese, korean, ibus, fcitx",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "languages",
@@ -143,7 +144,8 @@
       "category": "preferences",
       "icon": "globe",
       "keywords": "language, install, foreign, locale, region",
-      "kind": "later"
+      "kind": "launch",
+      "command": "mintlocale"
     },
     {
       "id": "notifications",
@@ -254,7 +256,7 @@
       "category": "hardware",
       "icon": "droplet",
       "keywords": "color, profile, display, printer, output, icc",
-      "kind": "later"
+      "kind": "module"
     },
     {
       "id": "display",
@@ -276,7 +278,7 @@
       "id": "keyboard",
       "name": "Keyboard",
       "category": "hardware",
-      "icon": "a-large-small",
+      "icon": "keyboard",
       "keywords": "keyboard, shortcut, hotkey, layout",
       "kind": "module",
       "tabs": [
@@ -554,8 +556,8 @@
               "id": "effects",
               "name": "Effects",
               "icon": "sparkles",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -587,8 +589,8 @@
               "id": "accessibility",
               "name": "Accessibility",
               "icon": "eye",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -605,8 +607,8 @@
               "id": "applets",
               "name": "Applets",
               "icon": "puzzle",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -623,8 +625,8 @@
               "id": "desklets",
               "name": "Desklets",
               "icon": "layout-grid",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -667,9 +669,9 @@
             {
               "id": "input-method",
               "name": "Input Method",
-              "icon": "a-large-small",
-              "kind": "later",
-              "later": true,
+              "icon": "keyboard",
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -677,9 +679,9 @@
               "id": "languages",
               "name": "Languages",
               "icon": "globe",
-              "kind": "later",
-              "later": true,
-              "installed": true,
+              "kind": "launch",
+              "later": false,
+              "installed": false,
               "match": ""
             },
             {
@@ -791,8 +793,8 @@
               "id": "color",
               "name": "Color",
               "icon": "droplet",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -817,7 +819,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1165,7 +1167,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1364,8 +1366,8 @@
               "id": "effects",
               "name": "Effects",
               "icon": "sparkles",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1397,8 +1399,8 @@
               "id": "accessibility",
               "name": "Accessibility",
               "icon": "eye",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1415,8 +1417,8 @@
               "id": "applets",
               "name": "Applets",
               "icon": "puzzle",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1433,8 +1435,8 @@
               "id": "desklets",
               "name": "Desklets",
               "icon": "layout-grid",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1477,9 +1479,9 @@
             {
               "id": "input-method",
               "name": "Input Method",
-              "icon": "a-large-small",
-              "kind": "later",
-              "later": true,
+              "icon": "keyboard",
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1487,9 +1489,9 @@
               "id": "languages",
               "name": "Languages",
               "icon": "globe",
-              "kind": "later",
-              "later": true,
-              "installed": true,
+              "kind": "launch",
+              "later": false,
+              "installed": false,
               "match": ""
             },
             {
@@ -1601,8 +1603,8 @@
               "id": "color",
               "name": "Color",
               "icon": "droplet",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": ""
             },
@@ -1627,7 +1629,7 @@
             {
               "id": "keyboard",
               "name": "Keyboard",
-              "icon": "a-large-small",
+              "icon": "keyboard",
               "kind": "module",
               "later": false,
               "installed": true,
@@ -1842,8 +1844,8 @@
               "id": "color",
               "name": "Color",
               "icon": "droplet",
-              "kind": "later",
-              "later": true,
+              "kind": "module",
+              "later": false,
               "installed": true,
               "match": "printer"
             },
@@ -2266,7 +2268,7 @@
       },
       "event": {
         "kind": "open",
-        "id": "effects"
+        "id": "extensions"
       },
       "installed": [
         "printers",
@@ -2285,13 +2287,13 @@
       ],
       "expected": {
         "state": {
-          "module": "effects",
+          "module": "extensions",
           "query": "",
           "tab": "",
           "category": ""
         },
         "launch": null,
-        "title": "Effects"
+        "title": "Extensions"
       }
     },
     {

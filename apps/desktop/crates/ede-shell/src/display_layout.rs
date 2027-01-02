@@ -99,6 +99,8 @@ pub struct Layout {
     current: Vec<Screen>,
     /// As the person arranged them (= `current` until a drag).
     staged: Vec<Screen>,
+    /// #AOS-22: connected and switched off: under the canvas, never on it.
+    off: Vec<String>,
     selected: Option<String>,
     drag: Option<Drag>,
 }
@@ -115,7 +117,8 @@ pub enum Outcome {
 impl Layout {
     /// The compositor's outputs changed (an applied layout, a hotplug):
     /// the staged layout follows unless the person is arranging one.
-    pub fn set_outputs(&mut self, screens: Vec<Screen>) {
+    pub fn set_outputs(&mut self, screens: Vec<Screen>, off: Vec<String>) {
+        self.off = off;
         let staged_dirty = self.dirty();
         let names_same = screens.iter().map(|s| &s.name).eq(self.current.iter().map(|s| &s.name));
         self.current = screens;
@@ -129,9 +132,18 @@ impl Layout {
                 (staged.width, staged.height, staged.primary, staged.label) = (now.width, now.height, now.primary, now.label.clone());
             }
         }
-        if self.selected.as_ref().is_none_or(|n| !self.staged.iter().any(|s| &s.name == n)) {
+        if self.selected.as_ref().is_none_or(|n| !self.knows(n)) {
             self.selected = self.staged.first().map(|s| s.name.clone());
         }
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        self.staged.iter().any(|s| s.name == name) || self.off.iter().any(|n| n == name)
+    }
+
+    /// Each screen on the canvas: its number, name and label.
+    pub fn numbered(&self) -> Vec<(String, String, String)> {
+        self.staged.iter().enumerate().map(|(i, s)| ((i + 1).to_string(), s.name.clone(), s.label.clone())).collect()
     }
 
     pub fn selected(&self) -> Option<&str> {
@@ -165,7 +177,7 @@ impl Layout {
     }
 
     pub fn select(&mut self, name: &str) -> Outcome {
-        if self.staged.iter().any(|s| s.name == name) && self.selected.as_deref() != Some(name) {
+        if self.knows(name) && self.selected.as_deref() != Some(name) {
             self.selected = Some(name.to_string());
             return Outcome::Redraw;
         }
@@ -344,7 +356,9 @@ impl Layout {
             "screens": screens,
             "selected": self.selected.clone().unwrap_or_default(),
             "dirty": self.dirty(),
-            "multiple": self.staged.len() > 1,
+            "multiple": self.staged.len() + self.off.len() > 1,
+            // #AOS-22: the only one that is on can't be switched off.
+            "last": self.staged.len() == 1,
         })
     }
 }
@@ -434,7 +448,7 @@ mod tests {
         l.set_outputs(vec![
             Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false },
             Screen { name: "DP-1".into(), label: "Dell".into(), x: 2560, y: 0, width: 2560, height: 1440, primary: false },
-        ]);
+        ], vec![]);
         l
     }
 
@@ -525,7 +539,7 @@ mod tests {
         l.reset();
         assert!(!l.dirty());
         l.nudge(0, 1, false);
-        l.set_outputs(vec![Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false }]);
+        l.set_outputs(vec![Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false }], vec![]);
         assert!(!l.dirty());
         assert_eq!(l.selected(), Some("HDMI-A-1"), "the unplugged screen's selection moves on");
     }
@@ -539,7 +553,7 @@ mod tests {
         assert_eq!(bars(&l), 0);
         let mut screens = l.current.clone();
         screens[0].primary = true;
-        l.set_outputs(screens);
+        l.set_outputs(screens, vec![]);
         assert_eq!(bars(&l), 1);
         assert_eq!(l.json()["screens"][0]["primary"], true);
         l.select("DP-1");
@@ -548,7 +562,7 @@ mod tests {
             Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false },
             Screen { name: "DP-1".into(), label: "Dell".into(), x: 2560, y: 0, width: 1440, height: 2560, primary: true },
         ];
-        l.set_outputs(turned);
+        l.set_outputs(turned, vec![]);
         assert!(l.dirty(), "the staged place stays");
         let dp = l.staged.iter().find(|s| s.name == "DP-1").unwrap();
         assert_eq!((dp.width, dp.height, dp.primary), (1440, 2560, true));
@@ -562,5 +576,22 @@ mod tests {
         assert!(!a.touches(Rect { x: 10, y: 10, w: 10, h: 10 }));
         assert!(a.touches(Rect { x: 10, y: 5, w: 10, h: 10 }));
         assert!(!a.overlaps(Rect { x: 10, y: 0, w: 10, h: 10 }));
+    }
+
+    /// #AOS-22: a screen that is off can be selected, is no drawing, and the
+    /// last one that is on is said to be that.
+    #[test]
+    fn an_off_screen_is_beside_the_canvas() {
+        let on = Screen { name: "DP-1".into(), label: "Dell".into(), x: 0, y: 0, width: 2560, height: 1440, primary: true };
+        let mut l = Layout::default();
+        l.set_outputs(vec![on.clone()], vec!["HDMI-A-1".into()]);
+        assert_eq!(l.selected(), Some("DP-1"));
+        assert_eq!(l.select("HDMI-A-1"), Outcome::Redraw);
+        let v = l.json();
+        assert_eq!((v["multiple"].clone(), v["last"].clone(), v["selected"].clone(), v["screens"].as_array().unwrap().len()), (json!(true), json!(true), json!("HDMI-A-1"), 1));
+        assert_eq!(l.numbered(), [("1".to_string(), "DP-1".to_string(), "Dell".to_string())]);
+        l.set_outputs(vec![on], vec![]);
+        assert_eq!(l.selected(), Some("DP-1"), "unplugged while it was selected");
+        assert_eq!(l.json()["multiple"], false);
     }
 }

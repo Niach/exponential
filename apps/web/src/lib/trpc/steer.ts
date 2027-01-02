@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm"
 import { sessions } from "@/db/schema"
 import { getSteerRelayConfig, mintSteerTicket } from "@/lib/steer"
 import { loadSessionForUser, sessionDeviceOwner } from "@/lib/sessions/access"
+import { accountHadApproved, signInApproval } from "@/lib/auth/approved-sign-in"
+import { TRPCError } from "@trpc/server"
 
 // The steer relay (masterplan §3.5), VAPP-43: device presence, control and
 // eTalk calls, and NO session content, EXCEPT a voice call's events and
@@ -57,6 +59,18 @@ export const steerRouter = router({
       const config = getSteerRelayConfig()
       if (!config) return { disabled: true as const }
       const userId = ctx.session.user.id
+      // The tunnel carries the session's frames through the relay. A sign-in
+      // acting from a device the account has vouched for (`approved`), or from
+      // one registered before the approval cut-off (`old`), may open it. A
+      // sign-in without such a device may not — UNLESS the account has no
+      // vouched device at all yet (a person's first device, before it claims
+      // the root): there is nothing to protect and the first device still
+      // needs the tunnel. The refusal is a 403 with a readable sentence, never
+      // a 401 (a 401 would sign the device out).
+      const approval = await signInApproval(ctx.db, { userId, signInId: ctx.session.session?.id })
+      if ((approval === `waiting` || approval === `none`) && (await accountHadApproved(ctx.db, userId))) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: `Approve this device on one of your other devices to use it here.` })
+      }
       const session = await loadSessionForUser(userId, input.sessionId, ctx.db)
       if (!session.deviceId) return { unavailable: true as const }
       const [root] = await ctx.db

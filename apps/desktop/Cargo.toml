@@ -6,12 +6,12 @@
 members = ["crates/*"]
 # #EXP-1484 / #EXP-1620: the vendored, patched iroh and gpui-component (see
 # the [patch] sections below) are third-party crates, not ours.
-exclude = ["vendor/iroh", "vendor/gpui-component", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-linux", "vendor/gpui-pre-windows", "vendor/gpui-pre-apple", "vendor/xim-ctext", "vendor/wgpu-core"]
+exclude = ["vendor/iroh", "vendor/gpui-component", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-linux", "vendor/gpui-pre-windows", "vendor/gpui-pre-apple", "vendor/xim-ctext", "vendor/wgpu-core", "vendor/image-webp"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
-version = "0.14.230"
+version = "0.14.233"
 # The whole repo is Apache-2.0 (EXP-352; verbatim text in the repo-root LICENSE).
 # Every crate inherits this via `license.workspace = true`, except the vendored
 # gpui-markdown-editor which pins its own explicit Apache-2.0.
@@ -189,6 +189,11 @@ wgpu-core = { path = "vendor/wgpu-core" }
 # + border (vendor/taffy/PATCHES.md; taffy 0.15 dropped it too): a 46 px
 # box in a column padded 24 + 24 counted 48.
 taffy = { path = "vendor/taffy" }
+# #ARC-134: image-webp 0.2.5 plus upstream's open fix #213 and a default
+# memory limit, so that every picture anything here opens (`image`, gpui,
+# resvg) has it (vendor/image-webp/PATCHES.md). Drop it once a release
+# carries #211 or #213.
+image-webp = { path = "vendor/image-webp" }
 
 
 [patch."https://github.com/Niach/exponential"]
@@ -288,6 +293,9 @@ gpui_platform = { opt-level = 3, debug = false }
 gpui_macros = { opt-level = 3, debug = false }
 taffy = { opt-level = 3, debug = false }
 resvg = { opt-level = 3, debug = false }
+# #ARC-134: unoptimised it takes several times the stack for each level of an
+# SVG, more than a thread of the system's pool has.
+usvg = { opt-level = 3, debug = false }
 rustybuzz = { opt-level = 3, debug = false }
 ttf-parser = { opt-level = 3, debug = false }
 smol = { opt-level = 3, debug = false }

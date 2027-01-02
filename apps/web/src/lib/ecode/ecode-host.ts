@@ -17,6 +17,7 @@ import { queueMaintenance, queuedCompose, runJob } from "@/lib/ecode/jobs"
 import { noteRefChangeLater } from "@/lib/ecode/sync"
 import { repoObjects } from "@/lib/ecode/code/object-store"
 import { defaultBranchProtected } from "@/lib/ecode/protection"
+import type { Waits } from "@/lib/ecode/code/read-meter"
 import type { WrongPath } from "@/lib/ecode/landing-check"
 import { emitEventInTx } from "@/lib/events"
 import { appBaseUrl } from "@/lib/notification-email-policy"
@@ -53,10 +54,10 @@ const failure = (check: { reason: string; paths?: string[]; wrong?: WrongPath[];
 })
 
 /** One event per check, passed or not: ids, oids, paths and reasons; never contents. */
-async function emitCheck(repo: ForgeRepo, name: string, fields: Record<string, unknown>, note: { base: string; device: string | null; ms: number; check: { ok: boolean } }): Promise<void> {
+async function emitCheck(repo: ForgeRepo, name: string, fields: Record<string, unknown>, note: { base: string; device: string | null; ms: number; waits: Waits; check: { ok: boolean } }): Promise<void> {
   const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
   if (!row) return
-  const payload = { repositoryId: repo.id, ok: note.check.ok, base: note.base, device: note.device, ms: note.ms, ...fields }
+  const payload = { repositoryId: repo.id, ok: note.check.ok, base: note.base, device: note.device, ms: note.ms, waits: note.waits, ...fields }
   await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name, payload, emittedBy: { server: true } }))
 }
 

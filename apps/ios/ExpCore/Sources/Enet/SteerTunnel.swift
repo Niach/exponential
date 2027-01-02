@@ -72,7 +72,7 @@ public struct SteerTreeSealer: SteerTunnelSealing {
     /// Nil = no relay leg: the build has no sealed crypto, the root has no
     /// seal key, or this install does not hold its current epoch's secret.
     public init?(crypto: SealedCrypto, ring: SealedKeyRing, rootId: String, key: TreeSealKey?) {
-        guard crypto.isAvailable, let key, ring.holds(rootId: rootId, epoch: key.epoch) else { return nil }
+        guard crypto.isAvailable, let key, ring.usable(rootId: rootId)[key.epoch] != nil else { return nil }
         self.crypto = crypto
         self.ring = ring
         self.rootId = rootId

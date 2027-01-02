@@ -300,6 +300,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "info" => ExpIcon::Info,
         "italic" => ExpIcon::Italic,
         "key" => ExpIcon::Key,
+        "keyboard" => ExpIcon::Keyboard,
         "landmark" => ExpIcon::Landmark,
         "laptop" => ExpIcon::Laptop,
         "layers" => ExpIcon::Layers,
@@ -890,6 +891,8 @@ pub const SETTINGS_GENERAL: ExpIcon = ExpIcon::Building2;
 pub const SETTINGS_IMPORT: ExpIcon = ExpIcon::Download;
 /// Registry concept `settings-issues` -> Lucide `list-checks`.
 pub const SETTINGS_ISSUES: ExpIcon = ExpIcon::ListChecks;
+/// Registry concept `settings-keyboard` -> Lucide `keyboard`.
+pub const SETTINGS_KEYBOARD: ExpIcon = ExpIcon::Keyboard;
 /// Registry concept `settings-labels` -> Lucide `tag`.
 pub const SETTINGS_LABELS: ExpIcon = ExpIcon::Tag;
 /// Registry concept `settings-licenses` -> Lucide `scale`.
@@ -1456,6 +1459,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "settings-general" => SETTINGS_GENERAL,
         "settings-import" => SETTINGS_IMPORT,
         "settings-issues" => SETTINGS_ISSUES,
+        "settings-keyboard" => SETTINGS_KEYBOARD,
         "settings-labels" => SETTINGS_LABELS,
         "settings-licenses" => SETTINGS_LICENSES,
         "settings-local-repos" => SETTINGS_LOCAL_REPOS,

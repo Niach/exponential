@@ -3,6 +3,9 @@ import Foundation
 // MARK: - Input/Output types
 
 public struct CreateIssueInput: Encodable, Sendable {
+    /// #EXP-3045: files uploaded to the board's team before the issue exists
+    /// (the New composer's); they become its Files. Nil is omitted.
+    public var attachmentIds: [String]?
     public let boardId: String
     public let title: String
     /// The builtin ANCHOR enum value. Mutually exclusive with `statusId`
@@ -47,8 +50,10 @@ public struct CreateIssueInput: Encodable, Sendable {
         draftId: String? = nil,
         parentId: String? = nil,
         sessionId: String? = nil,
-        assigneeAgentId: String? = nil
+        assigneeAgentId: String? = nil,
+        attachmentIds: [String]? = nil
     ) {
+        self.attachmentIds = attachmentIds
         self.assigneeAgentId = assigneeAgentId
         self.boardId = boardId
         self.title = title

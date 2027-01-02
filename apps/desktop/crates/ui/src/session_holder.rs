@@ -77,7 +77,7 @@ pub(crate) fn run_command(command: Command, cx: &mut App) {
         Command::SignOut { account } => {
             if Store::global(cx).session(cx).account_id() == Some(account.as_str()) && crate::local_desktops::account(&account, cx).is_none() {
                 log::info!("[holder] signing out of Exponential (asked by the shell)");
-                drop(crate::session::sign_out_with(true, cx));
+                drop(crate::session::sign_out_with(true, true, cx));
             } else {
                 // Not the account this app is on: the shell signs it out itself.
                 log::info!("[holder] a sign-out of another account is the shell's");

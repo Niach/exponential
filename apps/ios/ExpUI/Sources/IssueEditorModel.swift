@@ -1495,6 +1495,9 @@ public final class IssueEditorModel {
 
     // MARK: - Upload commit
 
+    /// #EXP-3045: what the last commit could not upload, by name.
+    public private(set) var commitFailures: [UploadFailure] = []
+
     /// Upload all pending draft images concurrently and swap their block URLs to
     /// the returned attachment URLs. Returns `true` only if every referenced
     /// draft resolved (so the caller may persist). On any failure the failed
@@ -1505,6 +1508,7 @@ public final class IssueEditorModel {
         // Remember the uploader so a per-image Retry can re-upload one failed
         // draft directly (a failed block can only exist after a commit ran).
         lastUploader = uploader
+        commitFailures = []
         removeDanglingDraftBlocks()
 
         // Images and (EXP-824) media links share the one draft lifecycle.
@@ -1539,6 +1543,8 @@ public final class IssueEditorModel {
         }
 
         var allSucceeded = true
+        commitFailures = []
+        let names = Dictionary(drafts.map { ($0.draftUrl, $0.image.filename) }, uniquingKeysWith: { first, _ in first })
         for entry in results {
             switch entry.outcome {
             case .success(let realUrl):
@@ -1548,6 +1554,7 @@ public final class IssueEditorModel {
             case let .failure(message, reason):
                 log.error("Image upload failed: \(message, privacy: .public)")
                 imageUploadStates[entry.blockId] = .failed(reason)
+                commitFailures.append(UploadFailure(name: names[entry.draftUrl] ?? "the file", reason: message))
                 allSucceeded = false
             }
         }

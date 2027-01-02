@@ -38,6 +38,8 @@ struct ShareRootView: View {
         .task {
             payload = await ShareItemExtractor.extract(from: extensionItems)
             loading = false
+            // #EXP-3045: named before anything is made of the share.
+            if let payload { Toaster.shared.refused(payload.refusals) }
         }
     }
 }
@@ -161,11 +163,19 @@ struct ShareFlowView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel", action: onCancel)
+                            Button("Cancel", action: cancel)
                         }
                     }
                     .navigationDestination(for: ShareRoute.self, destination: page)
             }
+        }
+    }
+
+    private func cancel() {
+        guard let issueSubmitter else { return onCancel() }
+        Task {
+            await issueSubmitter.cancel()
+            onCancel()
         }
     }
 
@@ -199,17 +209,13 @@ struct ShareFlowView: View {
                     ScopeRecents.read(accountId: account, surface: .share)
                 },
                 payload: payload,
-                onSubmit: { board, title, description in
-                    var submitted = payload
-                    submitted.title = title
-                    submitted.descriptionText = description
+                onSubmit: { board, title, description, attachments in
                     // Retained so a retry resumes instead of duplicating.
-                    let submitter = issueSubmitter ?? ShareSubmitter(
-                        issuesApi: deps.issuesApi, attachmentsApi: deps.attachmentsApi
-                    )
+                    let submitter = issueSubmitter ?? ShareSubmitter(deps: deps)
                     issueSubmitter = submitter
-                    try await submitter.submit(
-                        payload: submitted, accountId: board.accountId, teamId: board.teamId, boardId: board.boardId
+                    return try await submitter.submit(
+                        title: title, description: description, attachments: attachments,
+                        accountId: board.accountId, teamId: board.teamId, boardId: board.boardId
                     )
                 },
                 onComplete: onComplete

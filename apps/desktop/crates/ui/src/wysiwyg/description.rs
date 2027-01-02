@@ -33,6 +33,7 @@ use crate::icons::registry;
 use super::refs::{refresh_ref_state, SharedRefState, WysiwygReferenceDecorator};
 use crate::markdown::image_paste::{markdown_for_save, DRAFT_SCHEME};
 use crate::markdown::{
+    sniff_format,
     detect_trigger, download_image, emoji_completion_source, normalize_for_wysiwyg,
     restore_blank_line_markers, store_completion_source, CompletionItem, CompletionSource,
     ImageCache, ImageSlot, StagedImage,
@@ -602,6 +603,14 @@ impl WysiwygDescription {
             .map(|mut inbox| inbox.drain(..).collect())
             .unwrap_or_default();
         for staged in drained {
+            if sniff_format(&staged.content_type, &staged.bytes) == gpui::ImageFormat::Gif {
+                if let Some(size) = images::probe_natural_size(&staged.bytes) {
+                    self.probed_sizes.insert(staged.draft_url.clone(), size);
+                }
+                self.images.update(cx, |cache, cx| {
+                    cache.insert_staged(staged.draft_url.clone(), &staged.content_type, staged.bytes.as_ref().clone(), cx);
+                });
+            }
             if self.upload_issue.is_some() {
                 self.spawn_upload(staged, window, cx);
             } else {
@@ -682,7 +691,7 @@ impl WysiwygDescription {
                 }
                 Err(error) => {
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.drop_failed_image(&staged, &error.to_string(), window, cx);
+                        this.keep_failed_image(staged, &error, window, cx);
                     });
                 }
             }
@@ -728,12 +737,12 @@ impl WysiwygDescription {
                 sizes.insert(real_key.clone(), size);
             }
         }
-        self.images.update(cx, |cache, _cx| {
-            cache.insert_bytes(
-                real_key,
-                &staged.content_type,
-                staged.bytes.as_ref().clone(),
-            );
+        self.images.update(cx, |cache, cx| {
+            if cache.has(&staged.draft_url) {
+                cache.alias(&staged.draft_url, real_key);
+            } else {
+                cache.insert_staged(real_key, &staged.content_type, staged.bytes.as_ref().clone(), cx);
+            }
         });
         // The image is a real attachment now — it is no longer staged, so a
         // submit must not try to upload it a second time.
@@ -749,27 +758,22 @@ impl WysiwygDescription {
         self.save_now(window, cx);
     }
 
-    /// EXP-261: a staged image whose upload failed must not linger — it is
-    /// invisible to the user as a `Failed` placeholder yet silently stripped
-    /// from every save. Remove it from the document (same path as the
-    /// context-menu Delete) and surface the failure like sibling views do.
-    /// Public for the same reason as [`Self::adopt_uploaded_image`].
-    pub fn drop_failed_image(
-        &mut self,
-        staged: &StagedImage,
-        error: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        log::warn!("image upload failed: {error}");
-        self.staged
-            .retain(|other| other.draft_url != staged.draft_url);
-        self.delete_image(&staged.draft_url, window, cx);
-        crate::toast::show(
-            crate::action_error::failed_toast("upload", "the image", Some(error.to_string())),
-            window,
-            cx,
-        );
+    /// A picture whose upload failed stays where it is: only the person takes
+    /// it out. No save carries it yet, so the toast, the one thing that can
+    /// send it again, stays until it is pressed or closed.
+    fn keep_failed_image(&mut self, staged: StagedImage, error: &anyhow::Error, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.markdown(cx).contains(&staged.draft_url) {
+            return;
+        }
+        let failed = api::attachment_upload::FailedUpload {
+            filename: staged.filename.clone(),
+            reason: api::attachment_upload::upload_failure_reason(error),
+        };
+        let view = cx.entity().downgrade();
+        let retry = move |window: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |this, cx| this.spawn_upload(staged.clone(), window, cx));
+        };
+        crate::toast::show(crate::action_error::failed_uploads(&[failed], retry, cx).until_closed(), window, cx);
     }
 
     /// EXP-878: append `fragment` as its own paragraph at the BOTTOM of the
@@ -814,16 +818,20 @@ impl WysiwygDescription {
             if next.contains_key(&key) {
                 continue;
             }
-            let resolution = if src.starts_with(DRAFT_SCHEME) {
-                // Draft bytes were inserted by the paste handler; keep
-                // whatever state they carry (Decoded, or Failed on upload
-                // error).
+            // Draft bytes were inserted by the paste handler; keep whatever
+            // state they carry (Decoded, or Failed on upload error). Only a
+            // GIF is Pending, until the cache has checked it.
+            let draft = src.starts_with(DRAFT_SCHEME).then(|| {
                 self.shared
                     .resolutions
                     .lock()
                     .ok()
                     .and_then(|resolutions| resolutions.get(&key).cloned())
                     .unwrap_or(ImageSourceResolution::Failed)
+            });
+            let checked = self.images.read(cx).has(&key);
+            let resolution = if let Some(draft) = draft.filter(|draft| !checked || !matches!(draft, ImageSourceResolution::Pending)) {
+                draft
             } else {
                 let slot = self.images.update(cx, |cache, cx| cache.slot(&key, cx));
                 match slot {
@@ -2055,6 +2063,46 @@ mod tests {
 
     fn resolution_of(view: &WysiwygDescription, key: &str) -> Option<ImageSourceResolution> {
         view.shared.resolutions.lock().unwrap().get(key).cloned()
+    }
+
+    // #ARC-134: a pasted GIF is checked off the main thread; what it is then
+    // also counts under the address it was uploaded to in the meantime.
+    #[gpui::test]
+    async fn a_pasted_gif_shows_after_its_check(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            WysiwygDescription::new(None, None, "Add description...", "hello", None, window, cx)
+        });
+        let mut gif = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut gif)
+            .encode_frame(image::Frame::new(image::RgbaImage::new(6, 4)))
+            .unwrap();
+        let odd = [&gif[..gif.len() - 1], &[0x42]].concat();
+        for (bytes, shown) in [(gif.clone(), true), (odd, true), (gif[..gif.len() / 2].to_vec(), false)] {
+            let real = "/api/attachments/real";
+            let url = cx.update(|window, cx| {
+                view.update(cx, |view, cx| {
+                    let handler = images::WysiwygPasteHandler { state: view.shared.clone() };
+                    let source = gpui_markdown_editor::PastedImage::Encoded { bytes: bytes.into(), suggested_extension: "gif".into() };
+                    let target = gpui_markdown_editor::ImagePasteHandler::materialize(&handler, source, None).unwrap();
+                    view.set_markdown(&format!("![a]({})", target.source), window, cx);
+                    view.after_change(window, cx);
+                    assert!(matches!(resolution_of(view, &target.source), Some(ImageSourceResolution::Pending)));
+                    view.images.update(cx, |cache, _| cache.alias(&target.source, real.into()));
+                    target.source
+                })
+            });
+            cx.run_until_parked();
+            view.update(cx, |view, cx| {
+                assert_eq!(matches!(resolution_of(view, &url), Some(ImageSourceResolution::Decoded(_))), shown);
+                let slot = view.images.update(cx, |cache, cx| cache.slot(real, cx));
+                assert_eq!(matches!(slot, ImageSlot::Ready(_)), shown);
+                assert!(shown || matches!(slot, ImageSlot::Unrenderable));
+            });
+        }
     }
 
     // EXP-354: another machine adds an image to the description while the

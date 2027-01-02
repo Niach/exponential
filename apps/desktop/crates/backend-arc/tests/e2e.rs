@@ -36,7 +36,7 @@ use backend_arc::hub::{
     THINKING_BEAT,
 };
 use backend_arc::modules::Modules;
-use backend_arc::session::{Me, Trust};
+use backend_arc::session::{ArcStanding, Me, Trust};
 use backend_arc::speech::{Speech, SpeechEvent};
 use backend_arc::trouble::Trouble;
 use device_registry::{Approver, Caps, CertRequest, DeviceCert, DeviceKind, Registry, Seed, UserId};
@@ -308,6 +308,10 @@ impl Trust for TestTrust {
     fn is_phone(&self, endpoint: &str) -> bool {
         !self.phones_removed.lock().unwrap().iter().any(|p| p == endpoint)
     }
+
+    fn arc(&self, arc: &[u8; 32]) -> ArcStanding {
+        backend_arc::net::arc_standing(&self.registry.lock().unwrap(), arc)
+    }
 }
 
 struct Rig {
@@ -515,7 +519,14 @@ fn rig_with(
         .add_task("Ship ARC-6", Some("doing"), None)
         .unwrap();
     let mut display = Display::new(None);
-    display.set_loader(Box::new(TestPictures));
+    // A folder for the setting of a chat's pictures; without, they always load.
+    let setting = script["pictures"]
+        .as_str()
+        .map(|dir| backend_arc::pictures::Setting::load(backend_arc::store::Store::new(dir.into()), &[]));
+    match &setting {
+        Some(setting) => display.set_loader(Box::new(Switched(setting.switch()))),
+        None => display.set_loader(Box::new(TestPictures)),
+    }
     let hub = Hub::new(
         me,
         trust.clone(),
@@ -526,6 +537,10 @@ fn rig_with(
     );
     let hub = match voice {
         Some(v) => hub.with_voice(v),
+        None => hub,
+    };
+    let hub = match setting {
+        Some(s) => hub.with_pictures(s),
         None => hub,
     };
     let arc_pk = key32(&chain["arc"]["ed25519_pk"]);
@@ -913,6 +928,110 @@ fn an_arc_fetches_the_pictures_on_its_screen() {
     // Nor with the next show; in the next session again.
     show(&mut r, cat("https://example.com/cat.png"));
     assert_eq!(picture_of(&r.tick(TICK)), (None, vec!["A cat".into()]));
+}
+
+/// As the computer's own: for a chat's screen only when switched on.
+struct Switched(arc_pictures::Switch);
+
+impl Loader for Switched {
+    fn load(&self, load: Load) {
+        if load.origin() == Origin::ThisComputer || self.0.on() {
+            TestPictures.load(load);
+        }
+    }
+}
+
+/// Amendments 39 (#ARC-134): off until a phone says otherwise, and at once
+/// both ways. Every phone of the user hears what counts.
+#[test]
+fn a_phone_switches_a_chats_pictures_on_and_off() {
+    let dir = std::env::temp_dir().join(format!("arc-e2e-pictures-{}", std::process::id()));
+    let (_, mut r) = picture_rig(json!({"pictures": dir.to_str().unwrap()}));
+    r.trust.phones_removed.lock().unwrap().push("somebody else".into());
+    // What the phones hear of `c` from `from`.
+    let relay = |r: &mut Rig, from: &str, c: Command| -> Vec<(String, Event)> {
+        let bytes = arc_proto::voice_wire::encode(&Sealed::Command(c)).unwrap();
+        let outs = r.hub.handle(Input::Relay { from: from.into(), bytes }, r.now);
+        let heard = |Output::Send { to, bytes, .. }| match arc_proto::voice_wire::decode(&bytes) {
+            Ok(Sealed::Event(e @ Event::PicturesWeb { .. })) => Some((to, e)),
+            _ => None,
+        };
+        outs.into_iter().filter_map(heard).collect()
+    };
+    let screen = |r: &mut Rig| {
+        r.tick(TICK);
+        picture_of(&r.tick(TICK))
+    };
+    let web = |on, at| Command::PicturesWeb { on, at };
+    let says = |to: &str, on, at| (to.to_string(), Event::PicturesWeb { on, at });
+    let words = (None, vec!["A cat".to_string()]);
+
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)), words, "never told");
+    assert!(relay(&mut r, PHONE, Command::VoicesGet).is_empty(), "nor does it say so");
+    assert!(relay(&mut r, "somebody else", web(true, 1)).is_empty(), "only a phone of the user's");
+    assert_eq!(screen(&mut r), (None, vec![]));
+    assert_eq!(relay(&mut r, PHONE, web(true, 1)), [says(PHONE, true, 1)]);
+    let id = screen(&mut r).0.expect("the picture");
+    assert!(matches!(&r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events[..], [Event::PicPart { .. }]));
+
+    // Another phone connects, and turns it off.
+    assert_eq!(relay(&mut r, "second", Command::VoicesGet), [says("second", true, 1)]);
+    assert!(relay(&mut r, "second", Command::VoicesGet).is_empty(), "once");
+    assert_eq!(relay(&mut r, "second", web(false, 2)), [says("second", false, 2), says(PHONE, false, 2)]);
+    assert_eq!(screen(&mut r), words);
+    assert_eq!(r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events, [Event::PicNone { id }]);
+    // The first one's old choice: it alone hears what counts.
+    assert_eq!(relay(&mut r, PHONE, web(true, 1)), [says(PHONE, false, 2)]);
+    show(&mut r, cat("https://example.com/cat.png"));
+    assert_eq!(picture_of(&r.tick(TICK)), words);
+
+    // On again, until another account is signed in on this computer.
+    r.hub.handle(Input::Account(vec!["me".into()]), r.now);
+    assert_eq!(relay(&mut r, PHONE, web(true, 3)).len(), 2);
+    assert!(screen(&mut r).0.is_some());
+    r.hub.handle(Input::Account(vec!["you".into()]), r.now);
+    assert_eq!(screen(&mut r), words);
+    r.hub.handle(Input::PeerGone { from: "second".into() }, r.now);
+    assert!(relay(&mut r, "second", Command::VoicesGet).is_empty(), "nothing is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The ARC forgets its pictures with every session; they aren't loaded again
+/// after a short break, unless they went meanwhile.
+#[test]
+fn a_short_break_loads_no_picture_again() {
+    let meanwhile: [(&str, bool, fn(&mut Rig, &Value)); 3] = [
+        ("nothing", true, |r, _| assert!(r.run(Input::DevicesChanged).events.is_empty())),
+        ("somebody else signed in", false, |r, _| drop(r.run(Input::Account(vec!["you".into()])))),
+        ("the ARC was removed, then added again", false, |r, chain| {
+            let before = r.trust.registry.lock().unwrap().clone();
+            revoke_arc(r, chain);
+            r.run(Input::DevicesChanged);
+            *r.trust.registry.lock().unwrap() = before;
+        }),
+    ];
+    for (what, stays, happens) in meanwhile {
+        let (chain, mut r) = picture_rig(json!({}));
+        show(&mut r, cat("https://example.com/cat.png"));
+        let id = picture_of(&r.tick(TICK)).0.expect("the picture");
+        gone(&mut r);
+        // Its session isn't used again.
+        r.run(Input::Unchecked { from: PHONE.into() });
+        happens(&mut r, &chain);
+        let (init, msg1) = Initiator::start_with_ephemeral(
+            &key32(&chain["arc"]["ed25519_seed"]),
+            Some(unhex(&chain["arc"]["cert"])),
+            &key32(&chain["arc"]["ephemeral_sk"]),
+        )
+        .unwrap();
+        let back = handshake_msg3(&mut r, &chain, init.pictures(), &msg1, None);
+        assert_eq!(picture_of(&back), (stays.then_some(id), vec![]), "{what}");
+        if !stays {
+            assert_eq!(picture_of(&r.tick(TICK)).0, Some(id), "{what}: loaded anew");
+        }
+        assert!(matches!(&r.seal(&Sealed::Command(Command::PicGet { id, off: 0, n: 1 })).events[..], [Event::PicPart { .. }]));
+    }
 }
 
 #[test]

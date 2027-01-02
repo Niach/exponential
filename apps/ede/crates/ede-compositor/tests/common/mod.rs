@@ -130,6 +130,9 @@ pub struct Client {
     pub offers: Vec<(wl_data_offer::WlDataOffer, Vec<String>)>,
     /// How often a drag entered one of our surfaces.
     pub drag_enters: u32,
+    /// What a drop would do, as last told ([`wl_data_offer::Event::Action`]).
+    pub drop_action: Option<wl_data_device_manager::DndAction>,
+    pub source_actions: Option<wl_data_device_manager::DndAction>,
     /// The offer the data device last named the selection (`None` = cleared).
     pub selection: Option<wl_data_offer::WlDataOffer>,
     /// What our own source serves per type; a type missing here is never
@@ -966,6 +969,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
 
 impl Dispatch<wl_data_offer::WlDataOffer, ()> for Client {
     fn event(state: &mut Self, offer: &wl_data_offer::WlDataOffer, event: wl_data_offer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_data_offer::Event::Action { dnd_action } = &event {
+            state.drop_action = dnd_action.into_result().ok();
+        }
+        if let wl_data_offer::Event::SourceActions { source_actions } = &event {
+            state.source_actions = source_actions.into_result().ok();
+        }
         if let wl_data_offer::Event::Offer { mime_type } = event {
             if let Some((_, types)) = state.offers.iter_mut().find(|(o, _)| o == offer) {
                 types.push(mime_type);

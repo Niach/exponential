@@ -237,6 +237,9 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/Domain/IssueMove.swift",
     "ExpCore/Sources/Domain/IssueStatus.swift",
     "ExpCore/Sources/API/AttachmentsApi.swift",
+    // #EXP-3045: a share's files upload onto a draft before its issue exists.
+    "ExpCore/Sources/API/IssueDraftsApi.swift",
+    "ExpCore/Sources/Domain/UploadOutcomes.swift",
     // EXP-1635: a chat started from a share: the targets model, the send and
     // its sealing (ExpPush carries the crypto).
     "ExpCore/Sources/Domain/DomainContract.generated.swift",
@@ -267,6 +270,8 @@ let shareExtensionSources: SourceFilesList = [
     "ExpCore/Sources/Domain/CodeTypes.swift",
     "ExpCore/Sources/Sealed/SealedContent.swift",
     "ExpCore/Sources/Sealed/SealedKeyRing.swift",
+    "ExpCore/Sources/Sealed/TreeKeyLocks.swift",
+    "ExpCore/Sources/Sealed/KeptTrust.swift",
     "ExpCore/Sources/Sealed/TreeKeyHolder.swift",
     // #EXP-1950: the holder's signer type; the extension has none (unsigned).
     "ExpCore/Sources/Sealed/WrapSigning.swift",
@@ -310,8 +315,8 @@ let shareExtensionConditions = "$(inherited) SHARE_EXTENSION" + (hasEnetPush ? "
 
 // Single source of truth for app + extension version; keep these in lockstep so
 // the extension's CFBundleVersion never drifts from the parent app.
-let appMarketingVersion = "0.14.166"
-let appBuildVersion = "384"
+let appMarketingVersion = "0.14.168"
+let appBuildVersion = "386"
 // Staging always runs one build AHEAD of prod (EXP-405): the staging apps have
 // their own store namespaces, so an equal number silently uploads and then
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.

@@ -1,11 +1,18 @@
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
-import sharp from "sharp"
 import { TEAM_IMAGE_UPLOAD } from "@exp/domain-contract/team-image"
 import { db } from "@/db/connection"
 import { attachments, teams } from "@/db/schema"
 import { resolveSession } from "@/lib/auth/resolve-bearer"
 import { canonicalizeContentType } from "@/lib/storage/issue-attachments"
+import {
+  asRefusal,
+  pictureKind,
+  type PictureRefusal,
+  PictureRefused,
+  svgIsPlain,
+} from "@/lib/storage/open-picture"
+import { openInOwnProcess } from "@/lib/storage/picture-process"
 import {
   prepareSessionImageBytes,
   rollbackSessionImage,
@@ -23,19 +30,33 @@ import { assertTeamOwner } from "@/lib/team-membership"
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** The image as the stored PNG; a file sharp cannot read = BAD_REQUEST. */
+const MAX_SVG_BYTES = 1024 * 1024
+/** Enough dots per inch for a small SVG to stay sharp at our size. */
+const SVG_DENSITY = 300
+/** `sharp`'s own, where one SVG px is one pixel. */
+const SVG_BASE_DENSITY = 72
+
+const REFUSED: Record<PictureRefusal, () => TRPCError> = {
+  busy: () => new TRPCError({ code: `SERVICE_UNAVAILABLE`, message: `The team image can't be processed right now. Please try again in a moment` }),
+  nested: () => new TRPCError({ code: `BAD_REQUEST`, message: `This SVG contains an embedded picture or font. Please upload one without, or a PNG` }),
+  "too-large": () => new TRPCError({ code: `BAD_REQUEST`, message: `This picture is too large. Please upload a smaller one` }),
+  unreadable: () => new TRPCError({ code: `BAD_REQUEST`, message: `That image could not be read` }),
+}
+
+/** The image as the stored PNG; one that is not opened = the error for its sender. */
 export async function normalizeTeamImage(body: Uint8Array): Promise<Uint8Array> {
   const side = TEAM_IMAGE_UPLOAD.side
+  const kind = pictureKind(body)
+  if (kind === `svg` && body.byteLength > MAX_SVG_BYTES) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `This SVG is too large. Please upload one of at most 1 MB, or a PNG` })
+  }
   try {
-    return await sharp(Buffer.from(body), { density: 300 })
-      .resize(side, side, {
-        fit: `contain`,
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      })
-      .png()
-      .toBuffer()
-  } catch {
-    throw new TRPCError({ code: `BAD_REQUEST`, message: `That image could not be read` })
+    if (!kind) throw new PictureRefused(`unreadable`)
+    if (kind === `svg` && !svgIsPlain(body)) throw new PictureRefused(`nested`)
+    const svg = kind === `svg` ? { density: SVG_DENSITY, baseDensity: SVG_BASE_DENSITY } : undefined
+    return (await openInOwnProcess(body, { do: `square`, side, svg })).data
+  } catch (error) {
+    throw REFUSED[asRefusal(error).reason]()
   }
 }
 

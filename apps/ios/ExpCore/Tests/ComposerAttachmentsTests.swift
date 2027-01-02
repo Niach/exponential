@@ -34,6 +34,24 @@ final class ComposerAttachmentsTests: XCTestCase {
         try XCTUnwrap(raw as? [String], name).map { try XCTUnwrap(ComposerAttachments.Pick(rawValue: $0), name) }
     }
 
+    /// The first two are desktop's `the_description_drops_the_markers`.
+    func testAnIssuesDescriptionDropsTheMarkers() {
+        for (text, expected) in [
+            ("crop [Image #1] here\n[Image #2]\nthanks", "crop here\n\nthanks"),
+            ("  plain  ", "plain"),
+            ("[Image #1]", ""),
+            ("[Image #1] [Image #2]\n\n[Image #3]", ""),
+            ("[Image #1][Image #2] both", "both"),
+            ("look [Image #1]\nnext", "look\nnext"),
+            // Typed by hand, without a picture: goes too, as on every platform.
+            ("see [Image #7] there", "see there"),
+            ("[Image #x] and Image #1", "[Image #x] and Image #1"),
+            ("a  b\n\n- one  two [Image #1]", "a  b\n\n- one  two"),
+        ] {
+            XCTAssertEqual(ComposerAttachments.issueDescription(text), expected, text)
+        }
+    }
+
     func testInsertReplays() throws {
         for entry in try cases("insert") {
             let name = entry["name"] as? String ?? "?"

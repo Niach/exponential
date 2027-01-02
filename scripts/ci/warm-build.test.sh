@@ -8,6 +8,8 @@ trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 export EXP_CI_WARM_DIR="$t/warm"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export EXP_CI_MEMORY_MAX_FILE="$t/memory.max" # none yet: no limit
+unset CARGO_BUILD_JOBS
 src="$t/warm/demo-warm-src"
 warm() { (cd "$1" && shift && bash "$here/scripts/ci/warm-build.sh" demo "${MAX:-5}" "$@"); }
 
@@ -70,6 +72,25 @@ rm -rf "$t/warm/demo-warm-target"
 exec 8>&-
 wait "$waiting" || fail "the target removed while waiting fails the job"
 warm "$t/job1" bash -c '[ -d "$CARGO_TARGET_DIR" ] && echo lib > "$CARGO_TARGET_DIR/lib"' || fail "and the next one"
+
+# #EXP-3047: one build job per GiB of the step's limit, 2 at least, never more
+# than the cores; no limit (or none to read) leaves cargo's default, and a number
+# someone set stays.
+jobs_at() { echo "$1" > "$t/memory.max"; warm "$t/job1" bash -c 'echo "jobs=${CARGO_BUILD_JOBS:-default}"' | sed -n 's/^jobs=//p'; }
+min() { [ "$1" -le "$2" ] && echo "$1" || echo "$2"; }
+[ "$(jobs_at $((8 << 30)))" = "$(min 8 "$(nproc)")" ] || fail "8 GiB: 8 jobs"
+[ "$(jobs_at $((1 << 30)))" = 2 ] || fail "a small limit: 2 jobs"
+[ "$(jobs_at $((4096 << 30)))" = "$(nproc)" ] || fail "never more jobs than cores"
+[ "$(jobs_at max)" = default ] || fail "no limit: cargo's default"
+[ "$(CARGO_BUILD_JOBS=3 jobs_at $((8 << 30)))" = 3 ] || fail "a set number of jobs stays"
+# The runner raises the limit while the job waits or builds: the number stays.
+echo $((4 << 30)) > "$t/memory.max"
+out=$(warm "$t/job1" bash -c 'echo $((6 << 30)) > "$EXP_CI_MEMORY_MAX_FILE"; echo "jobs=$CARGO_BUILD_JOBS"' | sed -n 's/^jobs=//p')
+[ "$out" = "$(min 4 "$(nproc)")" ] || fail "the limit the step starts with counts: $out"
+rm "$t/memory.max"
+# A machine without /proc/self/cgroup (the read fails) still builds.
+mkdir "$t/bin" && printf '#!/bin/sh\nexit 2\n' > "$t/bin/sed" && chmod +x "$t/bin/sed"
+(unset EXP_CI_MEMORY_MAX_FILE; PATH="$t/bin:$PATH" warm "$t/job1" touch "$t/built") && [ -e "$t/built" ] || fail "no cgroup to read must not fail the job"
 
 # Over its limit the target starts cold.
 MAX=-1 warm "$t/job1" bash -c '[ ! -e "$CARGO_TARGET_DIR/lib" ]' | grep -q "starting cold" || fail "starts cold over the limit"

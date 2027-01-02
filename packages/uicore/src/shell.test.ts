@@ -43,7 +43,7 @@ describe(`shell.json reduce`, () => {
     const kinds = new Set(fixture.reduce.map((c) => c.event.kind))
     for (const kind of [
       `local.open`, `local.close`, `local.set`,
-      `window.opened`, `window.closed`, `window.focused`, `window.titled`, `window.minimized`, `window.restored`, `window.moved`,
+      `window.opened`, `window.closed`, `window.focused`, `window.titled`, `window.app`, `window.minimized`, `window.restored`, `window.moved`,
       `workspace.switched`, `workspace.count`,
       `taskbar.pin`, `taskbar.unpin`, `taskbar.move`, `taskbar.hover`, `taskbar.unhover`, `taskbar.previews`, `taskbar.menu`, `taskbar.grouped`, `window.urgent`,
       `startMenu.toggle`, `startMenu.open`, `startMenu.close`, `startMenu.query`, `startMenu.category`,

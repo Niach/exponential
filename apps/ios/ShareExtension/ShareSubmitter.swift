@@ -1,146 +1,122 @@
 import Foundation
 
-/// Runs the create → upload → patch sequence against the API, mirroring the
-/// app's sub-issue draft (`IssueDraftViewModel`, deferred uploads). Images are uploaded sequentially (extension memory
-/// is tight) and embedded into the description only after the issue exists — the
-/// create mutation rejects markdown images.
+/// Files a share as an issue (`IssueFiling`, #EXP-3045): its images and files
+/// upload onto a draft first, one after the other (extension memory is tight),
+/// and the create turns the draft into the issue, the images in its
+/// description. One that can't be uploaded = no issue yet, and everything stays
+/// on the page.
 ///
-/// ONE submitter is retained for the whole compose session, which makes Post
-/// resumable: the created issue id and every uploaded attachment URL survive a
-/// failure, so a retry continues at the failed step instead of creating a second
-/// issue (a deterministic failure such as the 412 storage cap used to add one
-/// title-only duplicate per tap). A failed upload never aborts the run either —
-/// whatever landed is patched into the description before the error surfaces, so
-/// the issue is never left holding attachments it doesn't render.
+/// ONE submitter is retained for the whole compose session, which makes Create
+/// resumable: what landed on the draft survives a failure, so a retry uploads
+/// only the rest and never files a second issue.
 @MainActor
 final class ShareSubmitter {
-    let issuesApi: IssuesApi
-    let attachmentsApi: AttachmentsApi
+    private let deps: ShareDependencies
 
     private struct Destination: Equatable {
         let accountId: String
+        let teamId: String
         let boardId: String
     }
 
     private var destination: Destination?
-    private var createdIssueId: String?
-    /// Uploaded attachment URLs, keyed by index into `payload.images`.
-    private var uploadedUrls: [Int: String] = [:]
-    /// EXP-1635: the `payload.files` already on the issue (its Files section,
-    /// no markdown).
-    private var uploadedFiles: Set<Int> = []
-    /// The description already written to the server, so a resumed submit skips
-    /// a patch that has already landed.
-    private var patchedDescription: String?
+    private var filing = IssueFiling()
+    /// The last try's calls, to its destination.
+    private var steps: IssueFiling.Steps?
 
-    init(issuesApi: IssuesApi, attachmentsApi: AttachmentsApi) {
-        self.issuesApi = issuesApi
-        self.attachmentsApi = attachmentsApi
+    init(deps: ShareDependencies) {
+        self.deps = deps
     }
 
-    func submit(payload: SharedPayload, accountId: String, teamId: String, boardId: String) async throws {
-        let target = Destination(accountId: accountId, boardId: boardId)
-        if destination != target {
-            // A different destination is a new submission, not a retry: the
-            // retained issue lives on the board it was created in.
-            destination = target
-            createdIssueId = nil
-            uploadedUrls = [:]
-            uploadedFiles = []
-            patchedDescription = nil
-        }
-
-        let base = payload.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let titleText = payload.title.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let issueId: String
-        if let createdIssueId {
-            issueId = createdIssueId
-        } else {
-            issueId = try await issuesApi.create(
-                accountId: accountId,
-                CreateIssueInput(
-                    boardId: boardId,
-                    title: titleText.isEmpty ? "Shared" : titleText,
-                    description: base.isEmpty ? nil : base
+    func submit(
+        title: String, description: String, attachments: [ShareAttachment],
+        accountId: String, teamId: String, boardId: String
+    ) async throws -> IssueFiling.Outcome {
+        let target = Destination(accountId: accountId, teamId: teamId, boardId: boardId)
+        if let destination, destination.accountId != accountId || destination.teamId != teamId {
+            // The last create may have gone through: then the share is done.
+            if let steps, try await filing.becameIssue(steps: steps) {
+                ScopeRecents.record(
+                    ScopePicker.Entry(teamId: destination.teamId, boardId: destination.boardId),
+                    accountId: destination.accountId, surface: .share
                 )
-            ).id
-            createdIssueId = issueId
-        }
-
-        var firstFailure: Error?
-        var failedCount = 0
-        for (index, image) in payload.images.enumerated() where uploadedUrls[index] == nil {
-            do {
-                let uploaded = try await attachmentsApi.upload(
-                    accountId: accountId,
-                    issueId: issueId,
-                    data: image.data,
-                    filename: image.filename,
-                    contentType: image.contentType
-                )
-                // uploaded.url is the canonical relative form /api/attachments/{id}.
-                uploadedUrls[index] = uploaded.url
-            } catch {
-                failedCount += 1
-                if firstFailure == nil { firstFailure = error }
+                return .filed
             }
+            // An upload belongs to its team.
+            dropDraft()
+            filing = IssueFiling()
         }
+        destination = target
 
-        for (index, file) in payload.files.enumerated() where !uploadedFiles.contains(index) {
-            do {
-                _ = try await attachmentsApi.upload(
+        let base = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titleText = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = titleText.isEmpty ? "Shared" : titleText
+        let byId = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id.uuidString, $0) })
+        let deps = deps
+
+        let steps = IssueFiling.Steps(
+            saveDraft: { draftId in
+                _ = try await deps.issueDraftsApi.upsert(
                     accountId: accountId,
-                    issueId: issueId,
-                    data: file.data,
-                    filename: file.filename,
-                    contentType: file.contentType
+                    UpsertIssueDraftInput(id: draftId, teamId: teamId, boardId: boardId, title: name, description: base)
                 )
-                uploadedFiles.insert(index)
-            } catch {
-                failedCount += 1
-                if firstFailure == nil { firstFailure = error }
-            }
-        }
-
-        // Embed everything that landed, in payload order, BEFORE reporting a
-        // failure — an uploaded attachment missing from the description is
-        // invisible in the app.
-        let imageMarkdown = payload.images.indices
-            .compactMap { uploadedUrls[$0] }
-            .map { "\n\n![](\($0))" }
-            .joined()
-        if !imageMarkdown.isEmpty {
-            let finalText = (base + imageMarkdown).trimmingCharacters(in: .whitespacesAndNewlines)
-            if finalText != patchedDescription {
-                try await issuesApi.update(
+            },
+            upload: { draftId, id in
+                guard let item = byId[id] else { throw CancellationError() }
+                let uploaded = try await deps.attachmentsApi.uploadDraft(
+                    accountId: accountId, draftId: draftId, data: item.data,
+                    filename: item.filename, contentType: item.contentType, asFile: !item.isImage
+                )
+                return IssueFiling.File(id: uploaded.id, url: uploaded.url)
+            },
+            remove: { id in
+                try await deps.attachmentsApi.delete(accountId: accountId, attachmentId: id)
+            },
+            create: { draftId, urls in
+                // The images in the share's order; the files are its Files.
+                let images = attachments.filter(\.isImage).compactMap { urls[$0.id.uuidString] }
+                let text = (base + images.map { "\n\n![](\($0))" }.joined()).trimmingCharacters(in: .whitespacesAndNewlines)
+                _ = try await deps.issuesApi.create(
                     accountId: accountId,
-                    UpdateIssueInput(id: issueId, description: finalText)
+                    CreateIssueInput(
+                        boardId: boardId, title: name, description: text.isEmpty ? nil : text, draftId: draftId
+                    )
                 )
-                patchedDescription = finalText
-            }
+            },
+            isGone: { $0.trpcErrorCode == "NOT_FOUND" },
+            isFiled: { $0.trpcErrorCode == "CONFLICT" },
+            isUnanswered: { $0.transportKind != nil },
+            reason: { $0.trpcUserMessage }
+        )
+        self.steps = steps
+        let outcome = try await filing.file(
+            attachments.map { IssueFiling.Item(id: $0.id.uuidString, name: $0.filename) }, steps: steps
+        )
+        if outcome == .filed {
+            // #EXP-2263 (scope-picker.json): a submitted share = the account's
+            // share recents (the next share's default and chips).
+            ScopeRecents.record(ScopePicker.Entry(teamId: teamId, boardId: boardId), accountId: accountId, surface: .share)
         }
-
-        if let firstFailure {
-            throw ShareSubmitError.imagesFailed(count: failedCount, underlying: firstFailure)
-        }
-
-        // #EXP-2263 (scope-picker.json): a submitted share = the account's
-        // share recents (the next share's default and chips).
-        ScopeRecents.record(ScopePicker.Entry(teamId: teamId, boardId: boardId), accountId: accountId, surface: .share)
+        return outcome
     }
-}
 
-/// Partial failure of an otherwise successful submit: the issue exists, only
-/// some of its images don't. Posting again resumes at the missing uploads.
-enum ShareSubmitError: Error, LocalizedError {
-    case imagesFailed(count: Int, underlying: Error)
-
-    var errorDescription: String? {
-        switch self {
-        case let .imagesFailed(count, underlying):
-            let noun = count == 1 ? "attachment" : "attachments"
-            return "\(underlying.trpcUserMessage) The issue was created. Tap Post to retry \(count) \(noun)."
+    /// Cancel after a failed upload: the draft goes too.
+    func cancel() async {
+        guard let delete = dropDraft() else { return }
+        // Never holds the sheet open for long.
+        let limit = Task {
+            try? await Task.sleep(for: .seconds(2))
+            delete.cancel()
         }
+        await delete.value
+        limit.cancel()
+    }
+
+    @discardableResult
+    private func dropDraft() -> Task<Void, Never>? {
+        guard filing.draftWritten, let destination else { return nil }
+        let api = deps.issueDraftsApi
+        let draftId = filing.draftId
+        return Task { try? await api.delete(accountId: destination.accountId, id: draftId) }
     }
 }

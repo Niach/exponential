@@ -211,7 +211,7 @@ fn just_pressed(pressed: &Cell<Option<Instant>>) -> bool {
     pressed.take().is_some_and(|at| at.elapsed() < PRESS)
 }
 
-/// The engines with widgets: the shipped ones', the desktop's.
+/// The engines with widgets: the installed apps', the login's team apps'.
 pub fn engines(shell: &SharedShell) -> Vec<SharedEngine> {
     let s = shell.borrow();
     s.system_engine.iter().chain(&s.engine).cloned().collect()
@@ -330,8 +330,9 @@ pub fn follow(shell: &SharedShell, cx: &mut App) {
 /// into the desktop the first time their apps run.
 fn carry(shell: &SharedShell, widgets: &Shared) {
     let Some(target) = shell.borrow().engine_on.as_deref().and_then(|on| on.split(':').next()).map(String::from) else { return };
-    let Some(engine) = shell.borrow().engine.clone() else { return };
-    let shown: Vec<(String, String)> = engine.borrow().running.iter().flat_map(|r| package_widgets(&r.package()).into_iter().map(|w| (r.app.key().to_string(), w.screen))).collect();
+    let engine = if target == "local" { shell.borrow().system_engine.clone() } else { shell.borrow().engine.clone() };
+    let Some(engine) = engine else { return };
+    let shown: Vec<(String, String)> = engine.borrow().running.iter().filter(|r| target != "local" || r.app.keeps_records()).flat_map(|r| package_widgets(&r.package()).into_iter().map(|w| (r.app.key().to_string(), w.screen))).collect();
     let mut w = widgets.borrow_mut();
     if w.slots.carry_desktop(&target, &shown) {
         w.save();

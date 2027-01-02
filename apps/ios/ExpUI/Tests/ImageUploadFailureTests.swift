@@ -49,6 +49,7 @@ final class ImageUploadFailureTests: XCTestCase {
         }
         XCTAssertFalse(saved)
         XCTAssertEqual(model.uploadState(for: imageId), .failed(.other))
+        XCTAssertEqual(model.commitFailures.map(\.name), ["a.png"])
     }
 
     func testRetryAfterFailureClearsToIdle() async {
@@ -63,6 +64,9 @@ final class ImageUploadFailureTests: XCTestCase {
         XCTAssertEqual(model.uploadState(for: imageId), .failed(.storageFull))
         await model.retryImage(blockId: imageId)
         XCTAssertEqual(model.uploadState(for: imageId), .idle)
+        let saved = await model.commitPendingImages { _ in "/api/attachments/never" }
+        XCTAssertTrue(saved)
+        XCTAssertTrue(model.commitFailures.isEmpty)
         // Retry re-ran the remembered uploader and swapped the block URL.
         if case .image(_, let url, _) = model.blocks.first(where: { $0.id == imageId }) {
             XCTAssertEqual(url, "/api/attachments/fake")

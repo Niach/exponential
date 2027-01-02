@@ -28,10 +28,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyWindowHandle, EventEmitter, Task};
+use api::attachment_upload::FailedUpload;
+use gpui::{AnyWindowHandle, EventEmitter, Task, WeakEntity};
 
 use crate::drafts::DraftSave;
 use crate::markdown::image_paste::{StagedImage, UploadedImage};
+use crate::wysiwyg::WysiwygDescription;
 
 /// The autosave debounce — the contract's (`fixtures/issue-draft.json`).
 pub(crate) const AUTOSAVE_DEBOUNCE_MS: u64 = domain::issue_draft::AUTOSAVE_DEBOUNCE_MS;
@@ -186,6 +188,17 @@ struct DraftUpload {
     as_file: bool,
 }
 
+impl DraftUpload {
+    /// Does it still belong to the draft: a picture the person deleted from
+    /// the text again does not (it comes back with an undo).
+    fn wanted(&self, description: &str) -> bool {
+        match &self.kind {
+            DraftUploadKind::Image(staged) => description.contains(&staged.draft_url),
+            DraftUploadKind::File(_) => true,
+        }
+    }
+}
+
 enum DraftUploadKind {
     /// A pasted/dropped inline image, still a `draft://` block in the editor.
     Image(StagedImage),
@@ -203,11 +216,12 @@ pub(crate) struct DraftFile {
     pub(crate) size_bytes: i64,
 }
 
-/// A picked file still going up (or failed going up).
+/// A picked file still going up, or that failed to.
 #[derive(Clone, Debug)]
 pub(crate) struct PendingDraftFile {
     pub(crate) key: u64,
     pub(crate) filename: String,
+    pub(crate) failed: bool,
 }
 
 /// What the draft tells the page — everything that touches the description
@@ -215,8 +229,14 @@ pub(crate) struct PendingDraftFile {
 pub(crate) enum DraftEditorEvent {
     /// A pasted image is a real attachment now: swap its `draft://` source.
     ImageUploaded { staged: StagedImage, url: String },
-    /// A pasted image failed to upload: drop it from the description.
-    ImageFailed { staged: StagedImage, message: String },
+    /// Every queued upload was tried and at least one failed: they stay (a
+    /// file's row, an image in the description) until a Retry or a Create
+    /// sends them again. The toast is the draft's own.
+    UploadsFailed,
+    /// That toast's Retry.
+    RetryPressed,
+    /// Every queued upload landed.
+    UploadsLanded,
     /// A non-media file joined the Files list.
     FileUploaded,
     /// EXP-824: a video/audio file joins the description as a link paragraph.
@@ -239,6 +259,12 @@ pub(crate) struct DraftEditor {
     pending: Vec<PendingDraftFile>,
     next_key: u64,
     uploads: Vec<DraftUpload>,
+    /// The uploads that failed, kept for [`Self::retry_failed`].
+    failed: Vec<DraftUpload>,
+    /// What the running queue could not send, told once it is through.
+    failures: Vec<FailedUpload>,
+    /// The toast about them: the next try takes it down.
+    failed_toast: Option<crate::toast::ShownToast>,
     uploading: bool,
     /// `draft://` urls already queued, so each pasted image is claimed once.
     claimed_images: HashSet<String>,
@@ -256,6 +282,12 @@ pub(crate) struct DraftEditor {
     /// The window failures toast in — held so a draft the page already left
     /// (its subscription gone) can still say a write failed.
     window: Option<AnyWindowHandle>,
+    /// The description the images are in: one that is not in it any more is
+    /// not sent again.
+    description: WeakEntity<WysiwygDescription>,
+    /// The last create got no answer: the next one checks first whether the
+    /// issue is there.
+    pub(crate) create_unanswered: bool,
     /// A write failure was already toasted; quiet until a write succeeds
     /// (offline autosave must not toast every keystroke).
     failing: bool,
@@ -273,6 +305,7 @@ impl DraftEditor {
         id: String,
         from_existing: bool,
         window: Option<AnyWindowHandle>,
+        description: WeakEntity<WysiwygDescription>,
         cx: &mut gpui::Context<Self>,
     ) -> Self {
         let mut this = Self {
@@ -288,6 +321,9 @@ impl DraftEditor {
             pending: Vec::new(),
             next_key: 0,
             uploads: Vec::new(),
+            failed: Vec::new(),
+            failures: Vec::new(),
+            failed_toast: None,
             uploading: false,
             claimed_images: HashSet::new(),
             writes: WriteQueue::default(),
@@ -296,6 +332,8 @@ impl DraftEditor {
             debounce: None,
             creating: false,
             window,
+            description,
+            create_unanswered: false,
             failing: false,
             held: false,
         };
@@ -324,7 +362,45 @@ impl DraftEditor {
     pub(crate) fn uploads_busy(&self) -> bool {
         self.uploading
             || !self.uploads.is_empty()
-            || !self.pending.is_empty()
+    }
+
+    /// An upload that failed and still counts: a file's, or an image that is
+    /// still in `description`.
+    pub(crate) fn has_failed(&self, description: &str) -> bool {
+        self.failed.iter().any(|job| job.wanted(description))
+    }
+
+    /// Send what failed once more.
+    pub(crate) fn retry_failed(&mut self, description: &str, cx: &mut gpui::Context<Self>) {
+        let (again, rest) = std::mem::take(&mut self.failed).into_iter().partition(|job| job.wanted(description));
+        self.failed = rest;
+        self.uploads.extend::<Vec<DraftUpload>>(again);
+        for file in &mut self.pending {
+            file.failed = false;
+        }
+        self.clear_failed_toast(cx);
+        cx.notify();
+        self.pump_uploads(cx);
+    }
+
+    fn clear_failed_toast(&mut self, cx: &mut gpui::Context<Self>) {
+        if let Some(toast) = self.failed_toast.take() {
+            toast.dismiss(cx);
+        }
+    }
+
+    fn description_text(&self, cx: &gpui::App) -> String {
+        self.description.upgrade().map(|description| description.read(cx).markdown(cx)).unwrap_or_default()
+    }
+
+    /// The X on a file that did not upload.
+    pub(crate) fn remove_failed(&mut self, key: u64, cx: &mut gpui::Context<Self>) {
+        self.pending.retain(|file| file.key != key || !file.failed);
+        self.failed.retain(|job| !matches!(job.kind, DraftUploadKind::File(file) if file == key));
+        if self.failed.is_empty() {
+            self.clear_failed_toast(cx);
+        }
+        cx.notify();
     }
 
     /// Show a failed action's toast (FEED-79) in the page's window, deferred
@@ -454,16 +530,37 @@ impl DraftEditor {
     /// (`false` = the page stays; the failure toasted as the normal "Could
     /// not save the draft" error, even after a quiet autosave failure). A
     /// snapshot already written (nothing to send) answers `true` at once.
+    /// It waits for every upload, what failed before included, and for the
+    /// save of the text a picture landed in: only the page can put it there.
+    /// The page stays while one fails (its toast names it), so that no file
+    /// is left behind unsaid.
     pub(crate) fn save_for_leave(
         &mut self,
         snapshot: DraftSave,
         cx: &mut gpui::Context<Self>,
     ) -> Task<bool> {
         self.failing = false;
+        let description = self.description_text(cx);
+        if self.has_failed(&description) {
+            self.retry_failed(&description, cx);
+        }
         self.save_now(snapshot, cx);
         cx.spawn(async move |this, cx| loop {
             let settled = this
-                .update(cx, |this, _| this.writes.is_idle().then(|| !this.failing))
+                .update(cx, |this, cx| {
+                    if this.uploads_busy() {
+                        return None;
+                    }
+                    // A landed picture's text still waits for the autosave.
+                    if this.debounce.is_some() {
+                        if let Some(latest) = this.latest.clone() {
+                            this.save_now(latest, cx);
+                        }
+                    }
+                    this.writes
+                        .is_idle()
+                        .then(|| !this.failing && !this.has_failed(&this.description_text(cx)))
+                })
                 .ok();
             match settled {
                 None => return false,
@@ -475,12 +572,21 @@ impl DraftEditor {
 
     /// The draft was FILED: the server deleted the row in the create's own
     /// transaction, so nothing may write it again.
-    pub(crate) fn mark_filed(&mut self) {
+    pub(crate) fn mark_filed(&mut self, cx: &mut gpui::Context<Self>) {
         self.identity.owed = false;
         self.creating = false;
         self.debounce = None;
         self.writes.clear_queued();
         self.uploads.clear();
+        self.drop_failed(cx);
+    }
+
+    /// The draft is done: nothing that failed is sent again, and its toast's
+    /// Retry goes with it.
+    fn drop_failed(&mut self, cx: &mut gpui::Context<Self>) {
+        self.failed.clear();
+        self.pending.retain(|file| !file.failed);
+        self.clear_failed_toast(cx);
     }
 
     /// EXP-1231: hold (or release) every write while the page waits out the
@@ -513,6 +619,7 @@ impl DraftEditor {
         self.identity.owed = false;
         self.debounce = None;
         self.uploads.clear();
+        self.drop_failed(cx);
         self.writes.clear_queued();
         if delete {
             self.enqueue(DraftWrite::Delete, cx);
@@ -689,6 +796,7 @@ impl DraftEditor {
         self.pending.push(PendingDraftFile {
             key,
             filename: filename.clone(),
+            failed: false,
         });
         self.uploads.push(DraftUpload {
             filename,
@@ -744,7 +852,7 @@ impl DraftEditor {
                     } else {
                         transport.upload_draft(&draft_id, &filename, &content_type, &bytes)
                     };
-                    uploaded.map_err(|err| err.to_string())
+                    uploaded.map_err(|err| api::attachment_upload::upload_failure_reason(&err))
                 })
                 .await;
             this.update(cx, |this, cx| this.finish_upload(job, result, cx));
@@ -762,19 +870,25 @@ impl DraftEditor {
         cx: &mut gpui::Context<Self>,
     ) {
         self.uploading = false;
+        let result = match result {
+            Ok(uploaded) => uploaded,
+            Err(message) => {
+                self.keep_failed(job, message);
+                self.pump_uploads(cx);
+                self.settle_uploads(cx);
+                cx.notify();
+                return;
+            }
+        };
         match (job.kind, result) {
-            (DraftUploadKind::Image(staged), Ok(uploaded)) => {
+            (DraftUploadKind::Image(staged), uploaded) => {
                 self.claimed_images.remove(&staged.draft_url);
                 cx.emit(DraftEditorEvent::ImageUploaded {
                     staged,
                     url: uploaded.url,
                 });
             }
-            (DraftUploadKind::Image(staged), Err(message)) => {
-                self.claimed_images.remove(&staged.draft_url);
-                cx.emit(DraftEditorEvent::ImageFailed { staged, message });
-            }
-            (DraftUploadKind::File(key), Ok(uploaded)) => {
+            (DraftUploadKind::File(key), uploaded) => {
                 self.pending.retain(|file| file.key != key);
                 match crate::issue_files::description_embed_for(&job.content_type, job.as_file) {
                     Some(embed) => {
@@ -796,34 +910,61 @@ impl DraftEditor {
                     }
                 }
             }
-            // FEED-79: a failed upload leaves the list and is the toast.
-            (DraftUploadKind::File(key), Err(message)) => {
-                self.pending.retain(|file| file.key != key);
-                crate::action_error::failed_action("upload", "the file", Some(message), cx);
-            }
         }
         cx.notify();
         self.pump_uploads(cx);
+        self.settle_uploads(cx);
     }
 
-    /// Nothing to upload through (signed out) — drop every queued job with
-    /// one message rather than leaving half-rendered rows behind.
-    fn fail_all_uploads(&mut self, message: String, cx: &mut gpui::Context<Self>) {
-        for job in std::mem::take(&mut self.uploads) {
-            match job.kind {
-                DraftUploadKind::Image(staged) => {
-                    self.claimed_images.remove(&staged.draft_url);
-                    cx.emit(DraftEditorEvent::ImageFailed {
-                        staged,
-                        message: message.clone(),
-                    });
-                }
-                DraftUploadKind::File(key) => {
-                    self.pending.retain(|file| file.key != key);
-                    crate::action_error::failed_action("upload", "the file", Some(message.clone()), cx);
-                }
+    fn keep_failed(&mut self, job: DraftUpload, reason: String) {
+        if let DraftUploadKind::File(key) = job.kind {
+            for file in self.pending.iter_mut().filter(|file| file.key == key) {
+                file.failed = true;
             }
         }
+        self.failures.push(FailedUpload { filename: job.filename.clone(), reason });
+        self.failed.push(job);
+    }
+
+    /// The queue is through: say what failed, all of it at once.
+    fn settle_uploads(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.uploads_busy() {
+            return;
+        }
+        let failures = std::mem::take(&mut self.failures);
+        if failures.is_empty() {
+            cx.emit(DraftEditorEvent::UploadsLanded);
+            return;
+        }
+        cx.emit(DraftEditorEvent::UploadsFailed);
+        let Some(window) = self.window else {
+            return;
+        };
+        // Strong: the Retry outlives the page, like an upload does.
+        let draft = cx.entity();
+        let retry = move |_: &mut gpui::Window, cx: &mut gpui::App| {
+            draft.update(cx, |draft, cx| {
+                cx.emit(DraftEditorEvent::RetryPressed);
+                let description = draft.description_text(cx);
+                draft.retry_failed(&description, cx);
+            });
+        };
+        let toast = crate::action_error::failed_uploads(&failures, retry, cx);
+        let this = cx.weak_entity();
+        cx.defer(move |cx| {
+            if let Ok(shown) = window.update(cx, |_, window, cx| crate::toast::show_dismissible(toast, window, cx)) {
+                let _ = this.update(cx, |this, _| this.failed_toast = Some(shown));
+            }
+        });
+    }
+
+    /// Nothing to upload through (signed out, no draft row): every queued
+    /// job failed.
+    fn fail_all_uploads(&mut self, message: String, cx: &mut gpui::Context<Self>) {
+        for job in std::mem::take(&mut self.uploads) {
+            self.keep_failed(job, message.clone());
+        }
+        self.settle_uploads(cx);
         cx.notify();
     }
 
@@ -930,6 +1071,7 @@ pub(crate) fn merge_files(listed: Vec<DraftFile>, local: Vec<DraftFile>) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::AppContext as _;
 
     /// The ONE leave rule, every row of it.
     #[test]
@@ -1042,5 +1184,138 @@ mod tests {
     fn autosave_debounce_is_the_contracts() {
         assert_eq!(AUTOSAVE_DEBOUNCE_MS, domain::issue_draft::AUTOSAVE_DEBOUNCE_MS);
         assert_eq!(AUTOSAVE_DEBOUNCE_MS, 800);
+    }
+
+    fn save() -> DraftSave {
+        DraftSave {
+            id: "d1".into(),
+            team_id: "t1".into(),
+            board_id: "b1".into(),
+            title: "T".into(),
+            description: String::new(),
+            status_id: None,
+            priority: domain::enums::IssuePriority::None,
+            assignee_id: None,
+            assignee_agent_id: None,
+            label_ids: Vec::new(),
+            due_date: None,
+            chat_id: None,
+        }
+    }
+
+    fn up(id: &str, name: &str) -> UploadedImage {
+        serde_json::from_value(serde_json::json!({ "id": id, "url": format!("/api/attachments/{id}"), "filename": name })).unwrap()
+    }
+
+    /// A file that did not upload stays, a try again sends only it, and the
+    /// X drops it. (Signed out, so every upload of the queue fails.)
+    #[gpui::test]
+    fn failed_uploads_stay_until_sent_or_removed(cx: &mut gpui::TestAppContext) {
+        let editor = cx.new(|cx| DraftEditor::new("d1".into(), false, None, WeakEntity::new_invalid(), cx));
+        editor.update(cx, |editor, cx| {
+            for name in ["a.pdf", "b.pdf"] {
+                editor.queue_file(name.into(), "application/pdf".into(), vec![1], true, save(), cx);
+            }
+            assert!(!editor.uploads_busy() && editor.has_failed(""));
+            assert!(editor.files().is_empty());
+            assert!(editor.pending().iter().all(|file| file.failed));
+
+            // One of them lands on the next try, the other fails again.
+            let (job, rest) = { let mut jobs = std::mem::take(&mut editor.failed); (jobs.remove(0), jobs) };
+            editor.failed = rest;
+            editor.finish_upload(job, Ok(up("att-1", "a.pdf")), cx);
+            assert_eq!(editor.files().iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["att-1"]);
+            editor.retry_failed("", cx);
+            let left: Vec<_> = editor.failed.iter().map(|job| job.filename.clone()).collect();
+            assert_eq!(left, ["b.pdf"], "what landed is not sent twice");
+
+            let key = editor.pending()[0].key;
+            editor.remove_failed(key, cx);
+            assert!(editor.pending().is_empty() && !editor.has_failed(""));
+            assert_eq!(editor.files().len(), 1);
+        });
+    }
+
+    /// "Save draft" stays while a file still fails; a discarded draft has
+    /// nothing to send again.
+    #[gpui::test]
+    async fn saving_never_leaves_a_failed_file_behind(cx: &mut gpui::TestAppContext) {
+        let editor = cx.new(|cx| DraftEditor::new("d1".into(), false, None, WeakEntity::new_invalid(), cx));
+        let pick = |editor: &mut DraftEditor, cx: &mut gpui::Context<DraftEditor>| {
+            editor.queue_file("a.pdf".into(), "application/pdf".into(), vec![1], true, save(), cx);
+        };
+        let saving = editor.update(cx, |editor, cx| {
+            pick(editor, cx);
+            editor.save_for_leave(save(), cx)
+        });
+        assert!(!saving.await, "the page stays");
+        let saving = editor.update(cx, |editor, cx| {
+            assert!(editor.has_failed(""), "the file too");
+            let key = editor.pending()[0].key;
+            editor.remove_failed(key, cx);
+            editor.save_for_leave(save(), cx)
+        });
+        assert!(saving.await);
+        editor.update(cx, |editor, cx| {
+            pick(editor, cx);
+            editor.discard(cx);
+            assert!(!editor.has_failed("") && editor.pending().is_empty());
+        });
+    }
+
+    /// "Save draft" waits for an upload that is still running, and for the
+    /// text it lands in; the page stays when it fails.
+    #[gpui::test]
+    async fn saving_waits_for_a_running_upload(cx: &mut gpui::TestAppContext) {
+        let editor = cx.new(|cx| DraftEditor::new("d1".into(), false, None, WeakEntity::new_invalid(), cx));
+        let job = || DraftUpload {
+            filename: "p.png".into(),
+            content_type: "image/png".into(),
+            bytes: Arc::new(vec![1]),
+            kind: DraftUploadKind::File(7),
+            as_file: true,
+        };
+        for lands in [true, false] {
+            let answer = std::rc::Rc::new(std::cell::Cell::new(None));
+            let saving = editor.update(cx, |editor, cx| {
+                editor.uploading = true;
+                editor.save_for_leave(save(), cx)
+            });
+            let told = answer.clone();
+            cx.spawn(async move |_| told.set(Some(saving.await))).detach();
+            cx.executor().advance_clock(Duration::from_secs(30));
+            cx.run_until_parked();
+            assert_eq!(answer.get(), None, "the upload still runs");
+
+            editor.update(cx, |editor, cx| {
+                let result = if lands { Ok(up("att-1", "p.png")) } else { Err("No connection".to_string()) };
+                editor.finish_upload(job(), result, cx);
+                // What the page does with a picture that landed.
+                let text = DraftSave { description: format!("with the picture: {lands}"), ..save() };
+                editor.schedule_save(text, cx);
+                assert!(editor.debounce.is_some());
+            });
+            // Less than the autosave would take by itself.
+            cx.executor().advance_clock(SETTLE_POLL * 2);
+            cx.run_until_parked();
+            assert_eq!(answer.get(), Some(lands));
+            editor.update(cx, |editor, _| assert!(editor.debounce.is_none(), "its text is saved first"));
+        }
+    }
+
+    /// A picture that failed counts only while it is in the description.
+    #[gpui::test]
+    fn a_failed_picture_counts_while_the_text_has_it(cx: &mut gpui::TestAppContext) {
+        let editor = cx.new(|cx| DraftEditor::new("d1".into(), false, None, WeakEntity::new_invalid(), cx));
+        editor.update(cx, |editor, cx| {
+            let staged = StagedImage { draft_url: "draft://one".into(), filename: "p.png".into(), content_type: "image/png".into(), bytes: Arc::new(vec![1]) };
+            editor.queue_image(staged.clone(), save(), cx);
+            editor.queue_image(staged, save(), cx);
+            assert_eq!(editor.failed.len(), 1, "a picture is queued once");
+            assert!(editor.has_failed("x ![p](draft://one)"));
+            assert!(!editor.has_failed("x"));
+            editor.retry_failed("x", cx);
+            assert_eq!(editor.failed.len(), 1, "an undo brings it back");
+        });
     }
 }

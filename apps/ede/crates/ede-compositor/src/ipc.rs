@@ -432,6 +432,34 @@ impl Ipc {
     }
 }
 
+/// `output` at `g` as the protocol lists it.
+pub(crate) fn output_info(output: &smithay::output::Output, g: crate::layout::Rect, primary: bool) -> OutputInfo {
+    let current = output.current_mode();
+    let preferred = output.preferred_mode();
+    let modes = output
+        .modes()
+        .into_iter()
+        .map(|m| ede_protocol::ModeInfo { width: m.size.w, height: m.size.h, refresh: m.refresh, preferred: Some(m) == preferred, current: Some(m) == current })
+        .collect();
+    let p = output.physical_properties();
+    OutputInfo {
+        name: output.name(),
+        x: g.loc.x,
+        y: g.loc.y,
+        width: g.size.w,
+        height: g.size.h,
+        scale: output.current_scale().fractional_scale(),
+        modes,
+        make: p.make,
+        model: p.model,
+        physical_mm: [p.size.w, p.size.h],
+        space: None,
+        transform: crate::outputs::transform_of(output).map(String::from),
+        primary,
+        calibrates: crate::gamma::takes(output),
+    }
+}
+
 impl Ede {
     pub fn shell_listening(&self) -> bool {
         self.ipc.shell_subscribed()
@@ -1123,7 +1151,7 @@ impl Ede {
                 self.move_to_workspace(&w, index, false);
                 json(serde_json::Value::Null)
             }
-            Request::SetOutput { name, mode, scale, position, transform, primary } => {
+            Request::SetOutput { name, mode, scale, position, transform, primary, enabled } => {
                 let mode = match mode {
                     Some(m) => Some(crate::config::parse_mode(&m).ok_or_else(|| fail(ErrorCode::Invalid, "mode must be WxH or WxH@R"))?),
                     None => None,
@@ -1137,7 +1165,7 @@ impl Ede {
                 if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
                     return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the outputs change once it is answered"));
                 }
-                self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
+                self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary, enabled }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
             Request::BindShortcuts { owner, shortcuts } => {
@@ -1433,6 +1461,7 @@ impl Ede {
                 }
                 json(serde_json::json!({ "id": self.record_shortcut(on) }))
             }
+            Request::ListOffOutputs => json(serde_json::to_value(self.off_output_infos()).unwrap()),
             Request::PointerDevices => json(serde_json::to_value(self.pointer_devices.info()).unwrap()),
             Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ScreenPermission { .. } | Request::SetWindowButtons { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => {
                 Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the chats on the screen, stops one, switches the screen permission or places the window buttons"))
@@ -2020,21 +2049,7 @@ impl Ede {
 
     pub fn output_infos(&self) -> Vec<OutputInfo> {
         let primary = self.primary_output();
-        self.desk.space
-            .outputs()
-            .filter_map(|o| {
-                let g = self.desk.space.output_geometry(o)?;
-                let current = o.current_mode();
-                let preferred = o.preferred_mode();
-                let modes = o
-                    .modes()
-                    .into_iter()
-                    .map(|m| ede_protocol::ModeInfo { width: m.size.w, height: m.size.h, refresh: m.refresh, preferred: Some(m) == preferred, current: Some(m) == current })
-                    .collect();
-                let p = o.physical_properties();
-                Some(OutputInfo { name: o.name(), x: g.loc.x, y: g.loc.y, width: g.size.w, height: g.size.h, scale: o.current_scale().fractional_scale(), modes, make: p.make, model: p.model, physical_mm: [p.size.w, p.size.h], space: None, transform: crate::outputs::transform_of(o).map(String::from), primary: primary.as_ref() == Some(o) })
-            })
-            .collect()
+        self.desk.space.outputs().filter_map(|o| Some(output_info(o, self.desk.space.output_geometry(o)?, primary.as_ref() == Some(o)))).collect()
     }
 
     pub fn window_event(&mut self, kind: &str, window: &Window) {
@@ -2070,7 +2085,12 @@ impl Ede {
         // #EDE-316: whether the secrets helper runs is decided at the start.
         config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
+        if config.accessibility != self.config.accessibility {
+            self.typing_aids_changed();
+        }
+        let zoom = self.config.zoom.clone();
         self.config = config;
+        self.zoom_configured(&zoom);
         // #AOS-15: read again on the next key.
         self.hotkeys.keymap = None;
         let keyboard = self.desk.seat.get_keyboard().unwrap();
@@ -2080,8 +2100,13 @@ impl Ede {
             tracing::warn!("keyboard layout {:?} rejected on reload: {e:?}", kb.layout);
         }
         keyboard.change_repeat_info(kb.repeat_rate, kb.repeat_delay);
+        self.outputs_off.forget_live();
+        if let Err(e) = self.settle_outputs_off() {
+            tracing::warn!("screens: {e}");
+        }
         self.apply_output_settings();
         self.update_x11_scale();
+        self.settle_input_method();
         let pointers = self.pointer_devices.configure(&self.config.mouse, &self.config.touchpad);
         self.emit(events::CONFIG_RELOADED, serde_json::Value::Null);
         // Last: a device's refusal keeps nothing else back.

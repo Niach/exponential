@@ -63,7 +63,7 @@ use smithay::{
         },
         input::Libinput,
         rustix::fs::OFlags,
-        wayland_server::{backend::GlobalId, Display},
+        wayland_server::Display,
     },
     utils::{DeviceFd, Physical, Point},
     wayland::{
@@ -96,7 +96,6 @@ struct Surface {
     output: Output,
     connector: connector::Handle,
     drm_output: GbmDrmOutput,
-    global: Option<GlobalId>,
     /// A page flip is queued; the next render waits for its vblank.
     queued: bool,
     /// An idle re-check is scheduled (nothing changed last time).
@@ -106,6 +105,8 @@ struct Surface {
     feedback: Option<(DmabufFeedback, DmabufFeedback)>,
     /// The HOTSPOT_X/Y last given to the cursor planes (virtual GPUs only).
     hotspot: Option<Point<i32, Physical>>,
+    /// The `color_profile` on the card now (#AOS-15); `None` = not written.
+    calibrated: Option<Option<String>>,
 }
 
 struct Device {
@@ -329,13 +330,17 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                 udev.cursor_buffers.clear();
                 let mut nodes = Vec::new();
                 for (node, device) in udev.devices.iter_mut() {
-                    let activated = device.manager.lock().activate(false);
+                    // #AOS-22: a text console lights every screen; one that
+                    // is switched off goes dark again.
+                    let activated = device.manager.lock().activate(state.outputs_off.any_of(node.dev_id()));
                     if let Err(e) = &activated {
                         tracing::error!("DRM resume failed: {e}");
                     }
                     for s in device.surfaces.values_mut() {
                         s.drm_output.reset_buffers();
                         s.queued = false;
+                        // Whoever had the screen may have written its own.
+                        s.calibrated = None;
                     }
                     nodes.push((*node, activated.is_ok()));
                 }
@@ -454,6 +459,25 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         tracing::info!("output {} now {}x{}@{}", output.name(), wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
         Ok(())
     }));
+    // #AOS-22: screens switched on and off: every GPU's connectors again.
+    let switched = udev.clone();
+    state.outputs_off.settle = Some(Box::new(move |state| {
+        if !switched.borrow().session.is_active() {
+            // The scan at the switch back does it.
+            return Err("the session is not on the screen".into());
+        }
+        let nodes: Vec<DrmNode> = switched.borrow().devices.keys().copied().collect();
+        // Once more where a screen had to wait for another one: to go off
+        // for the one that came on, or to get its CRTC.
+        let mut again: Vec<DrmNode> = nodes.into_iter().filter(|node| !scan_device(&switched, state, *node).is_empty()).collect();
+        again.extend(unsettled(&switched, state));
+        for (i, node) in again.iter().enumerate() {
+            if !again[..i].contains(node) {
+                scan_device(&switched, state, *node);
+            }
+        }
+        Ok(())
+    }));
     let importer = udev.clone();
     state.dmabuf_importer = Some(Box::new(move |dmabuf| {
         let mut u = importer.borrow_mut();
@@ -513,11 +537,13 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     // Clean frames submit nothing, so an idle desktop stays idle.
     let u = udev.clone();
     event_loop.run(None, &mut state, move |state| {
+        state.typing_aids_prompts();
         let hint = state.take_render_hint();
         let nodes: Vec<_> = u.borrow().devices.keys().copied().collect();
         for node in nodes {
             render_device(&u, state, node, hint);
         }
+        calibrate(&u, state);
         // #EDE-162: a space's capture never runs between a vblank and the
         // person's frame: only after the outputs of this turn were drawn.
         state.spaces_after_frames();
@@ -620,6 +646,10 @@ fn device_removed(udev: &Shared, state: &mut Ede, node: DrmNode) {
         state.loop_handle.remove(t);
     }
     udev.borrow_mut().gpus.as_mut().remove_node(&device.render_node);
+    state.set_off_outputs(Some(node.dev_id()), Vec::new());
+    if udev.borrow().session.is_active() {
+        settle_others(udev, state, node);
+    }
 }
 
 /// Scans `node`'s connectors [`RESCAN_DELAY`] after the last change event.
@@ -659,13 +689,71 @@ fn configured_drm_mode(info: &connector::Info, (w, h, refresh): (i32, i32, i32))
     if refresh == 0 {
         fitting.first().copied()
     } else {
-        fitting.into_iter().find(|m| (WlMode::from(*m).refresh - refresh).abs() < 500)
+        let meant = crate::outputs::nearest_mode(fitting.iter().map(|m| WlMode::from(*m)).collect(), Some(WlMode::from(preferred_mode(info))), refresh)?;
+        fitting.into_iter().find(|m| WlMode::from(*m) == meant)
     }
 }
 
 /// Connects outputs for newly connected connectors and drops the ones that
 /// went away (hotplug). Returns why each connected one could not be driven.
+///
+/// #AOS-22: whether a switched-off screen stays off depends on the other
+/// GPUs' too, so those it concerns are scanned after it.
 fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String> {
+    let failed = scan_device(udev, state, node);
+    settle_others(udev, state, node);
+    failed
+}
+
+/// Scans the GPUs besides `node` that are [`unsettled`].
+fn settle_others(udev: &Shared, state: &mut Ede, node: DrmNode) {
+    for other in unsettled(udev, state).into_iter().filter(|n| *n != node) {
+        scan_device(udev, state, other);
+    }
+}
+
+/// The GPUs with a switched-off screen that is on, or off, against
+/// [`Ede::stays_off`].
+fn unsettled(udev: &Shared, state: &Ede) -> Vec<DrmNode> {
+    let lit = state.a_wanted_output_is_on();
+    udev.borrow()
+        .devices
+        .iter()
+        .filter(|(n, d)| if lit { d.surfaces.values().any(|s| state.wants_off(&s.output.name())) } else { state.outputs_off.any_of(n.dev_id()) })
+        .map(|(n, _)| *n)
+        .collect()
+}
+
+/// The output of a connected connector with its modes, at the one it starts
+/// with ([`Ede::configured_mode`], else its preferred one).
+fn connector_output(state: &Ede, info: &connector::Info, name: &str) -> (Output, Mode) {
+    let preferred = preferred_mode(info);
+    // `[[outputs]]` may name a mode (refresh 0 = the highest of that size).
+    let mode = match state.configured_mode(name) {
+        Some(wanted @ (w, h, refresh)) => configured_drm_mode(info, wanted).unwrap_or_else(|| {
+            tracing::warn!("{name}: no mode {w}x{h}@{}; using the preferred one", refresh as f64 / 1000.0);
+            preferred
+        }),
+        None => preferred,
+    };
+    let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
+    let output = Output::new(
+        name.to_string(),
+        PhysicalProperties { size: (mm_w as i32, mm_h as i32).into(), subpixel: Subpixel::Unknown, make: "Unknown".into(), model: name.to_string(), serial_number: "Unknown".into() },
+    );
+    for m in info.modes() {
+        output.add_mode(WlMode::from(*m));
+    }
+    output.set_preferred(WlMode::from(preferred));
+    output.change_current_state(Some(WlMode::from(mode)), None, None, None);
+    (output, mode)
+}
+
+fn connector_name(info: &connector::Info) -> String {
+    format!("{}-{}", info.interface().as_str(), info.interface_id())
+}
+
+fn scan_device(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String> {
     let mut failed = Vec::new();
     let mut u = udev.borrow_mut();
     let u = &mut *u;
@@ -730,11 +818,26 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String>
     }
 
     // New: connected, not set up yet, with a free CRTC its encoders reach.
-    for info in infos.iter().filter(|i| i.state() == connector::State::Connected) {
+    // #AOS-22: the switched-off ones last: they stay off once another is on.
+    let mut connected: Vec<&connector::Info> = infos.iter().filter(|i| i.state() == connector::State::Connected).collect();
+    connected.sort_by_key(|i| state.wants_off(&connector_name(i)));
+    let mut off: Vec<Output> = Vec::new();
+    for info in connected {
+        let name = connector_name(info);
+        if state.stays_off(&name) && !info.modes().is_empty() {
+            let crtc = device.surfaces.iter().find(|(_, s)| s.connector == info.handle()).map(|(c, _)| *c);
+            if let Some(surface) = crtc.and_then(|c| device.surfaces.remove(&c)) {
+                tracing::info!("output {name} switched off");
+                drop_surface(state, surface);
+            }
+            let (output, _) = connector_output(state, info, &name);
+            state.configure_off_output(&output);
+            off.push(output);
+            continue;
+        }
         if device.surfaces.values().any(|s| s.connector == info.handle()) || info.modes().is_empty() {
             continue;
         }
-        let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
         let drm = device.manager.device();
         let used: Vec<crtc::Handle> = device.surfaces.keys().copied().collect();
         let crtc = info
@@ -748,26 +851,8 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String>
             failed.push(format!("{name}: no free CRTC"));
             continue;
         };
-        let preferred = preferred_mode(info);
-        // `[[outputs]]` may name a mode (refresh 0 = the highest of that size).
-        let mode = match state.configured_mode(&name) {
-            Some(wanted @ (w, h, refresh)) => configured_drm_mode(info, wanted).unwrap_or_else(|| {
-                tracing::warn!("{name}: no mode {w}x{h}@{}; using the preferred one", refresh as f64 / 1000.0);
-                preferred
-            }),
-            None => preferred,
-        };
+        let (output, mode) = connector_output(state, info, &name);
         let wl_mode = WlMode::from(mode);
-        let (mm_w, mm_h) = info.size().unwrap_or((0, 0));
-        let output = Output::new(
-            name.clone(),
-            PhysicalProperties { size: (mm_w as i32, mm_h as i32).into(), subpixel: Subpixel::Unknown, make: "Unknown".into(), model: name.clone(), serial_number: "Unknown".into() },
-        );
-        for m in info.modes() {
-            output.add_mode(WlMode::from(*m));
-        }
-        output.set_preferred(WlMode::from(preferred));
-        output.change_current_state(Some(wl_mode), None, None, None);
         output.user_data().insert_if_missing(|| OutputId { node, crtc });
 
         let mut planes = match drm.planes(&crtc) {
@@ -832,20 +917,46 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String>
         };
         drop(renderer);
         // Advertised once it draws: a client never sees an output that failed.
-        let global = state.person_output_global(&output);
+        state.announce_output(&output);
         state.add_output(&output);
-        device.surfaces.insert(crtc, Surface { output, connector: info.handle(), drm_output, global: Some(global), queued: false, idle_timer: None, feedback, hotspot: None });
+        device.surfaces.insert(crtc, Surface { output, connector: info.handle(), drm_output, queued: false, idle_timer: None, feedback, hotspot: None, calibrated: None });
     }
+    state.set_off_outputs(Some(node.dev_id()), off);
     failed
 }
 
 fn drop_surface(state: &mut Ede, mut surface: Surface) {
     state.remove_output(&surface.output);
-    if let Some(global) = surface.global.take() {
-        state.display_handle.disable_global::<Ede>(global);
-    }
+    state.withdraw_output(&surface.output);
     if let Some(t) = surface.idle_timer.take() {
         state.loop_handle.remove(t);
+    }
+}
+
+/// Gives each screen the calibration of its `color_profile` where the card
+/// has another one (#AOS-15).
+fn calibrate(udev: &Shared, state: &mut Ede) {
+    let mut changed = Vec::new();
+    let mut u = udev.borrow_mut();
+    if !u.session.is_active() {
+        return;
+    }
+    for device in u.devices.values_mut() {
+        for (crtc, surface) in &mut device.surfaces {
+            let name = surface.output.name();
+            let wanted = state.config.output(&name).and_then(|s| s.color_profile.as_deref());
+            if surface.calibrated.as_ref().is_some_and(|now| now.as_deref() == wanted) {
+                continue;
+            }
+            if crate::gamma::calibrate(&surface.output, wanted, &crate::gamma::Crtc { drm: device.manager.device(), crtc: *crtc }) {
+                changed.push(name);
+            }
+            surface.calibrated = Some(wanted.map(String::from));
+        }
+    }
+    drop(u);
+    for name in changed {
+        state.output_changed(name);
     }
 }
 
@@ -941,6 +1052,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
     let scale = output.current_scale().fractional_scale();
     let mut elements: Vec<OutputElements<UdevRenderer<'_>>> = Vec::new();
     let mut cursor_animates = false;
+    let zoom = state.zoom_on(&output);
     if output_geo.to_f64().contains(pointer) {
         // A named icon the compositor shows itself (the screen pick's
         // crosshair), else the arrow.
@@ -969,6 +1081,8 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         let hotspot = Point::from((image.xhot as f64, image.yhot as f64)).downscale(buffer_scale as f64);
         let (cursor, hotspot) = super::cursor_elements(state, &mut renderer, pointer - output_geo.loc.to_f64(), scale, &buffer, hotspot);
         elements.extend(cursor);
+        // Zoomed, the pointer's picture is as much larger as what it is on.
+        let hotspot = hotspot.map(|h| h.to_f64().upscale(zoom.factor).to_i32_round());
         if device.cursor_hotspot && hotspot.is_some() && hotspot != surface.hotspot {
             // No flip is pending here (render_surface only runs unqueued),
             // so a blocking commit of the two properties cannot collide.
@@ -983,6 +1097,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         }
     }
     elements.extend(super::output_elements(state, &output, &mut renderer));
+    let elements = zoom.show(elements);
 
     let started = std::time::Instant::now();
     let result = surface.drm_output.render_frame(&mut renderer, &elements, state.clear_color(), FrameFlags::DEFAULT);
@@ -1048,7 +1163,7 @@ fn render_surface(udev: &Shared, state: &mut Ede, node: DrmNode, crtc: crtc::Han
         // not every refresh (~60 empty render attempts a second per output
         // on an idle desktop).
         Ok(_) => {
-            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates || state.motion.running(&output)) {
+            if !super::park_when_idle(super::frame_callbacks_pending(state, &output), cursor_animates || state.motion.running(&output) || state.zooming()) {
                 idle_refresh(udev, state, surface, &output, node, crtc);
             }
         }

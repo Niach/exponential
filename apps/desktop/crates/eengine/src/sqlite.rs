@@ -94,6 +94,38 @@ impl SqliteRecordStore {
         db.execute_batch(SCHEMA).map_err(db_err)?;
         Ok(SqliteRecordStore { db: Arc::new(Mutex::new(db)), listeners: Arc::default() })
     }
+
+    /// Did the app ever write here? Its history counts: an app whose records
+    /// were all deleted has used the store.
+    pub fn has_app(&self, app: &str) -> Result<bool, Failure> {
+        let db = self.db.lock().unwrap();
+        db.query_row("SELECT EXISTS (SELECT 1 FROM app_records WHERE app_id = ?1) OR EXISTS (SELECT 1 FROM app_record_events WHERE app_id = ?1)", params![app], |r| r.get(0)).map_err(db_err)
+    }
+
+    /// Copies everything `from` has of the app (records, history, `writeId`s),
+    /// all of it or nothing. For a store the app has not written to
+    /// ([`Self::has_app`]), before the app runs: no listener hears of it.
+    pub fn take_app(&self, app: &str, from: &SqliteRecordStore) -> Result<(), Failure> {
+        let from = from.db.lock().unwrap();
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction().map_err(db_err)?;
+        for (table, columns, order) in [
+            ("app_records", "app_id, id, kind, data, created_by, author_id, created_at, updated_at", "id"),
+            ("app_record_events", "app_id, record_id, op, actor, write_id, patch, before, at", "seq"),
+            ("app_record_writes", "app_id, write_id, ids", "write_id"),
+        ] {
+            let count = columns.split(',').count();
+            let marks = (1..=count).map(|n| format!("?{n}")).collect::<Vec<_>>().join(", ");
+            let mut read = from.prepare(&format!("SELECT {columns} FROM {table} WHERE app_id = ?1 ORDER BY {order}")).map_err(db_err)?;
+            let mut insert = tx.prepare(&format!("INSERT INTO {table} ({columns}) VALUES ({marks})")).map_err(db_err)?;
+            let mut rows = read.query(params![app]).map_err(db_err)?;
+            while let Some(row) = rows.next().map_err(db_err)? {
+                let values = (0..count).map(|n| row.get::<_, rusqlite::types::Value>(n)).collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+                insert.execute(rusqlite::params_from_iter(values)).map_err(db_err)?;
+            }
+        }
+        tx.commit().map_err(db_err)
+    }
 }
 
 impl RecordStore for SqliteRecordStore {

@@ -176,6 +176,12 @@ impl Toast {
         self
     }
 
+    /// It stays until it is pressed or closed: what it is about is nowhere
+    /// else.
+    pub(crate) fn until_closed(self) -> Self {
+        self.duration(Duration::from_secs(7 * 24 * 60 * 60))
+    }
+
     /// VAPP-215: a longer clock than `durationMs` (the records Undo toast's
     /// `undoSeconds`).
     pub(crate) fn duration(mut self, duration: Duration) -> Self {

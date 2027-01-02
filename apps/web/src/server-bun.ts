@@ -51,6 +51,7 @@ import { bootstrapBeforeListen } from "@/lib/bootstrap-cloud"
 import { bootstrapSelfHosted } from "@/lib/bootstrap-self-hosted"
 import { startFcmTokenSweepScheduler } from "@/lib/fcm-token-sweep"
 import { startComposerDraftSweepScheduler } from "@/lib/composer-draft-sweep"
+import { startEmailDeliverySweepScheduler } from "@/lib/email-delivery-sweep"
 import { startDeviceCodeSweepScheduler } from "@/lib/device-code-sweep"
 import { startEndAccessRetry } from "@/lib/auth/end-access-retry"
 import { startDeviceCommandSweepScheduler } from "@/lib/device-command-sweep"
@@ -152,6 +153,7 @@ startFcmTokenSweepScheduler()
 // unauthenticated, so unpolled leftovers would accumulate unboundedly.
 startDeviceCodeSweepScheduler()
 startComposerDraftSweepScheduler()
+startEmailDeliverySweepScheduler()
 
 // Access that a password reset could not end at once: every minute.
 startEndAccessRetry()

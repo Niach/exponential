@@ -53,6 +53,26 @@ public enum ComposerAttachments {
         SteerImageMessage.imageMarker(index)
     }
 
+    // MARK: - an issue's description
+
+    /// A new issue's description from the composer's text: every `[Image #N]`
+    /// goes, each run of them with the spaces and tabs around it one space
+    /// (the files ride as the issue's Files). Lines without one keep their
+    /// spacing. Desktop's `strip_image_markers`.
+    public static func issueDescription(_ text: String) -> String {
+        text
+            .components(separatedBy: "\n")
+            .map { line in
+                let without = line.replacingOccurrences(
+                    of: "[ \\t]*(?:\(SteerImageMessage.imageMarkerPattern)[ \\t]*)+", with: " ", options: .regularExpression
+                )
+                return without == line
+                    ? line : without.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+            }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: - insert
 
     /// Drops `[Image #index]` at `caret`, space-separated from whatever it

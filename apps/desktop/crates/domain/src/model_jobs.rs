@@ -392,8 +392,10 @@ fn row_node(row: &ModelJobRow) -> Value {
             node
         })
         .collect();
-    // The control's own row: air around the picker, the whole sentence, and
-    // the picker under the text on a phone.
+    // The control's own row: air around the picker, the whole sentence. It
+    // never stacks and gives the picker at most 60 % of itself. All pickers
+    // are 280 px (or those 60 %), so they line up; on a phone each is as wide
+    // as its text, unless the list is wide enough (520 px) for the 280.
     let mut props = serde_json::json!({ "label": row.title });
     if let Some(subtitle) = &row.subtitle {
         props["description"] = subtitle.as_str().into();
@@ -407,7 +409,11 @@ fn row_node(row: &ModelJobRow) -> Value {
                 "style": { "flexGrow": 1, "flexShrink": 1, "minWidth": 0, "paddingLeft": 0, "paddingRight": "$spacing.md", "paddingTop": "$spacing.sm", "paddingBottom": "$spacing.sm" },
                 "children": [{
                     "id": format!("model_job_{id}_pick"), "component": "Select",
-                    "style": { "width": 280, "@media (max-width: $breakpoint.sm)": { "width": "100%" } },
+                    "style": {
+                        "width": 280, "maxWidth": "100%",
+                        "@media (form-factor: phone)": { "width": "100%" },
+                        "@media (min-width: 520px)": { "minWidth": 280, "maxWidth": 280 },
+                    },
                     "props": { "name": format!("model_job_{id}"), "value": { "@path": format!("/jobs/{id}") }, "options": options },
                     "on": { "change": { "event": { "name": EVENT_PICK, "context": { "job": id } } } },
                 }] },

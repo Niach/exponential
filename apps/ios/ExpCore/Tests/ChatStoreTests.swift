@@ -66,8 +66,10 @@ final class FakeChatStore: ChatStoreBackend, @unchecked Sendable {
         lock.withLock { UInt64(events[key(sessionId, deviceId)]?.count ?? 0) }
     }
 
-    func searchChat(rootId: String, query: String, limit: UInt32) throws -> String { "{\"hits\":[],\"total\":0}" }
-    func searchAll(query: String, limit: UInt32) throws -> String { "{\"chats\":[],\"total\":0}" }
+    func searchChat(rootId: String, query: String, limit: UInt32) throws -> String { "{\"hits\":[{\"rootId\":\"\(rootId)\"}],\"total\":1}" }
+    func searchAll(query: String, limit: UInt32) throws -> String {
+        "{\"chats\":[{\"rootId\":\"r1\",\"count\":2},{\"rootId\":\"r2\",\"count\":1}],\"total\":3}"
+    }
 
     func applyRetention(nowMs: Int64, windowDays: UInt32?) throws -> UInt64 {
         lock.withLock { retentions.append(windowDays) }
@@ -204,12 +206,12 @@ final class ChatStoreTests: XCTestCase {
         }
     }
 
-    private func hub(_ fake: FakeFactory, db: DatabaseManager? = nil, tails: SteerStoredTailStore? = nil, defaults: UserDefaults? = nil) -> ChatStoreHub {
+    private func hub(_ fake: FakeFactory, db: DatabaseManager? = nil, tails: SteerStoredTailStore? = nil, defaults: UserDefaults? = nil, ring: SealedKeyRing = SealedKeyRing(persistence: .memory)) -> ChatStoreHub {
         let hub = ChatStoreHub(
             factory: fake.factory, directory: tempDir(), defaults: defaults ?? self.defaults(),
             tails: tails ?? SteerStoredTailStore(directory: tempDir())
         )
-        if let db { hub.configure(db: db, opener: SealedOpener(crypto: TailFakeCrypto(), ring: SealedKeyRing(persistence: .memory))) }
+        if let db { hub.configure(db: db, opener: SealedOpener(crypto: TailFakeCrypto(), ring: ring)) }
         return hub
     }
 
@@ -300,6 +302,48 @@ final class ChatStoreTests: XCTestCase {
         hub.recordFeed(accountId: "a1", rootId: "r1", sessionId: "s1", deviceId: "dev", frames: [activity(9, "late")], generation: generation - 1)
         hub.queue.sync { hub.flushFeeds() }
         XCTAssertEqual(try fake.stores["a1"]?.count(sessionId: "s1", deviceId: "dev"), 3)
+    }
+
+    /// A chat whose key waits for approval: its stored text is kept, and
+    /// neither shown nor found until the account is approved here again.
+    func testStoredTextOfAWaitingChatIsNotShownOrFound() async throws {
+        let manager = DatabaseManager()
+        let accountId = "chat-store-waits-\(UUID().uuidString.prefix(8))"
+        accounts.append((manager, accountId))
+        let at = "2026-11-17T09:00:00Z"
+        try await manager.pool(forAccountId: accountId).write { db in
+            for (id, root) in [("s1", "r1"), ("s2", "r2")] {
+                try SessionEntity(id: id, teamId: "t1", rootId: root, userId: "u1", deviceId: "dev", createdAt: at, updatedAt: at).save(db)
+            }
+        }
+        let fake = FakeFactory()
+        let ring = SealedKeyRing(persistence: .memory)
+        ring.add([("r1", 1, Data(repeating: 1, count: 32))], accountId: accountId)
+        let hub = hub(fake, db: manager, ring: ring)
+        hub.sync(accounts: [accountId: "u1"])
+        hub.drain()
+        for (root, session) in [("r1", "s1"), ("r2", "s2")] {
+            hub.recordFeed(
+                accountId: accountId, rootId: root, sessionId: session, deviceId: "dev",
+                frames: [activity(1, "one"), activity(2, "two")], generation: hub.generation(accountId: accountId)
+            )
+        }
+        hub.queue.sync { hub.flushFeeds() }
+        func shown(_ session: String, _ root: String) -> [Bool] {
+            [
+                hub.openTail(accountId: accountId, sessionId: session, deviceId: "dev") != nil,
+                hub.page(accountId: accountId, sessionId: session, deviceId: "dev", beforeSeq: 2, limit: 1) != nil,
+                hub.searchChat(accountId: accountId, rootId: root, query: "one", limit: 5) != nil,
+                hub.searchAll(accountId: accountId, query: "one", limit: 5)?.contains("\"\(root)\"") == true,
+            ]
+        }
+        XCTAssertEqual(shown("s1", "r1"), [true, true, true, true])
+        XCTAssertTrue(ring.lockAll(accountsOf: { _ in [:] }))
+        XCTAssertEqual(shown("s1", "r1"), [false, false, false, false])
+        XCTAssertEqual(shown("s2", "r2"), [true, true, true, true])
+        ring.approve(accountId: accountId, signedIn: [accountId])
+        XCTAssertEqual(shown("s1", "r1"), [true, true, true, true])
+        XCTAssertEqual(try fake.stores[accountId]?.count(sessionId: "s1", deviceId: "dev"), 2)
     }
 
     // MARK: - The old stored tails
@@ -531,6 +575,37 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertTrue(answered.contains { $0.0 == "s1" && $0.1 == .allowed })
         XCTAssertTrue(answered.contains { $0.0 == "s1" && $0.1 == .unauthorized }, "a teammate's device, the session not shared")
         XCTAssertEqual(Set(node.lock.withLock { node.sent }.map(\.peer)), ["own-desktop", "teammate-phone"], "answered to the asker only")
+    }
+
+    /// Once this install holds a locked key, it answers no other device from
+    /// its stored chats, its own account's included, also after an approval.
+    func testAnInstallWithLockedKeysAnswersNobody() async throws {
+        let manager = DatabaseManager()
+        let accountId = "chat-store-locks-\(UUID().uuidString.prefix(8))"
+        accounts.append((manager, accountId))
+        let at = "2026-11-17T09:00:00Z"
+        try await manager.pool(forAccountId: accountId).write { db in
+            try SessionEntity(id: "s1", teamId: "t1", userId: "starter", deviceId: "dev-1", createdAt: at, updatedAt: at).save(db)
+        }
+        let fake = FakeFactory()
+        let ring = SealedKeyRing(persistence: .memory)
+        ring.add([("another-chat", 1, Data(repeating: 1, count: 32))], accountId: accountId)
+        XCTAssertTrue(ring.lockAll(accountsOf: { _ in [:] }))
+        ring.approve(accountId: accountId, signedIn: [accountId])
+        let hub = hub(fake, db: manager, ring: ring)
+        let node = FakeChatStoreNode()
+        node.lists[accountId] = ["t1": [InstallEntry(installId: "i1", userId: "starter", kind: "desktop", endpointId: "own-desktop", x25519Public: "")]]
+        hub.attach(node: node)
+        hub.sync(accounts: [accountId: "starter"])
+        hub.drain()
+        let answered = expectation(description: "the answer is sent")
+        node.lock.withLock { node.onSend = { _, _ in answered.fulfill() } }
+        let page = "{\"t\":\"history_page\",\"requestId\":\"cu-9\",\"deviceId\":\"dev-1\",\"limit\":200,\"have\":[]}"
+        XCTAssertTrue(node.steerInbox.deliver(from: "own-desktop", body: SteerEnet.encode(sessionId: "s1", frames: [page])))
+        await fulfillment(of: [answered], timeout: 60)
+        withExtendedLifetime(hub) {}
+        let store = try XCTUnwrap(fake.stores[accountId])
+        XCTAssertEqual(store.lock.withLock { store.answered }.map(\.1), [.noSuchSession])
     }
 
     func testTheRegistryListsBecomeTheWalksInstalls() {

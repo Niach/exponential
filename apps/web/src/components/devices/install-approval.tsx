@@ -1,7 +1,7 @@
 import { useLiveQuery } from "@tanstack/react-db"
 import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
-import { INSTALL_TRUST_COPY, type TrustRow } from "@exp/domain-contract/install-trust"
+import { chatWaits, INSTALL_TRUST_COPY, type TrustRow } from "@exp/domain-contract/install-trust"
 import { toast } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { userCollection } from "@/lib/collections"
@@ -112,11 +112,11 @@ export function InstallWaiting({ code }: { code: string }) {
   )
 }
 
-/** Where an encrypted chat would open on an install that waits for approval
- *  and holds no key of it: the waiting state instead of locked rows. */
-export function InstallWaitingGate({ rootId, sealed }: { rootId: string; sealed: boolean }) {
+/** Where a chat's text would stand on an install that waits for approval and
+ *  holds no key of it (install-trust.json `chat`): the waiting state instead
+ *  of locked rows or nothing. The install's own code, null = the chat shows. */
+export function useChatWaits({ rootId, sealed, empty }: { rootId: string; sealed: boolean; empty: boolean }): string | null {
   const trust = useInstallTrust()
   const keys = useTreeKeys(rootId)
-  if (!sealed || trust.status !== `waiting` || keys.size > 0 || !trust.code) return null
-  return <InstallWaiting code={trust.code} />
+  return chatWaits({ waits: trust.status === `waiting`, sealed, holdsKey: keys.size > 0, empty }) ? trust.code : null
 }

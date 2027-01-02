@@ -66,4 +66,23 @@ final class QuestionPushFixtureTests: XCTestCase {
         XCTAssertEqual(store.keys(rootId: "Abc"), [1: Data(repeating: 1, count: 32)])
         XCTAssertNil(store.keys(rootId: "other"))
     }
+
+    /// ExpCore `TreeKeyLocks`' stored form (`TreeKeyLocksTests`).
+    func testALockedKeyOpensNoPush() {
+        let notes = MemoryTreeKeySecretStorage()
+        let store = TreeKeyStore(storage: MemoryTreeKeySecretStorage(), notes: notes)
+        let secret = Data(repeating: 1, count: 32)
+        store.save(rootId: "abc", epoch: 1, secret: secret)
+        XCTAssertTrue(store.writeNote("locks", Data(#"{"keys":{"abc:1":["a"]},"open":["b"]}"#.utf8)))
+        XCTAssertNil(store.keys(rootId: "ABC"))
+        store.save(rootId: "abc", epoch: 2, secret: secret)
+        XCTAssertEqual(store.keys(rootId: "abc"), [2: secret])
+        XCTAssertTrue(store.writeNote("locks", Data(#"{"keys":{"abc:1":["a"]},"open":["a"]}"#.utf8)))
+        XCTAssertEqual(store.keys(rootId: "abc")?.count, 2)
+        // Locks that cannot be read: nothing opens.
+        XCTAssertTrue(store.writeNote("locks", Data("?".utf8)))
+        XCTAssertNil(store.keys(rootId: "abc"))
+        store.removeAll()
+        XCTAssertNil((try? store.readNote("locks")) ?? nil)
+    }
 }

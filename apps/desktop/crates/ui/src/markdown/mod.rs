@@ -49,7 +49,7 @@ pub use autocomplete::{
 pub use blocks::{ContentBlock, RichText};
 pub(crate) use editor::{
     attachment_natural_size, byte_offset_to_position, download_image, placeholder_box,
-    issue_ref_ranges, issue_ref_ranges_with, mention_ranges, sniff_format, truncate_chip_title, ImageSlot,
+    issue_ref_ranges, issue_ref_ranges_with, mention_ranges, encoded_image, sniff_format, truncate_chip_title, ImageSlot,
     RETRY_AFTER as IMAGE_RETRY_AFTER, CachedImage};
 pub use editor::{ImageCache, IssueChipCache, IssueChipData, MarkdownEditor, RefResolver};
 pub use view::MarkdownView;
